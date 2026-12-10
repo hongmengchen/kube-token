@@ -257,7 +257,7 @@ TUI 标题栏始终显示当前版本（如 `kube-token v0.6.1`），启动时�
 
 ## 给 agent 用
 
-仓库里带了一个 Claude Code / 兼容 agent skill：[`.claude/skills/kube-token/SKILL.md`](.claude/skills/kube-token/SKILL.md)。它写清了 agent 该走的非交互路径（`list` → 取 token → `-set-token` → 读退出码）、回滚方式，以及「不回显 token、不提交 kubeconfig、不猜 user」这几条硬约束。CLI 相关的用法和人读的是同一套，TUI 只留给人。
+Claude Code / 兼容 agent skill 的唯一维护源在 [skills 仓库](https://github.com/hongmengchen/skills/tree/main/kube-token)。它写清了 agent 该走的非交互路径（`list` → 取 token → `-set-token` → 读退出码）、回滚方式，以及「不回显 token、不提交 kubeconfig、不猜 user」这几条硬约束。CLI 相关的用法和人读的是同一套，TUI 只留给人。
 
 skill 内嵌在二进制里，可以直接装到全局目录，让**所有**项目里的 agent 都能读到：
 
@@ -267,11 +267,21 @@ kube-token skill -print    # 只把内容打到 stdout，不写文件
 kube-token skill -dir /path/to/skills   # 换个根目录
 ```
 
-- 内容永远和当前程序版本配套（`go:embed`），不需要单独维护或联网拉
+- 内容与编译该版本时锁定的 skill 配套（`go:embed`）；运行发布的二进制不需要联网拉取 skill
 - 运行 `kube-token upgrade` 后，如果之前装过 skill，会自动用新版本刷新一次
 - 安装脚本装完会问一句「要不要装 skill」，答 `n` 跳过；`NO_PROMPT=1` 可以完全不问
 
 ## 开发
+
+构建需要 Go 1.24+。本仓库跟踪 `.agents/skills/kube-token/` 中由工具生成的锁定版本，供源码构建和 `go install` 使用，不要手工修改。更新 skill 时应通过 skills 工具从唯一维护源同步，并同时提交生成副本与锁文件。
+
+使用 Node.js 22.20.0+ 校验或恢复锁定版本：
+
+```bash
+npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
+```
+
+完整测试仅在不挂载用户目录、凭据或配置的隔离环境中运行，不要在 Windows 主机上直接执行：
 
 ```bash
 gofmt -l .
