@@ -152,9 +152,10 @@ kube-token version
 
 ## 5. 在本仓库里改代码时
 
+- 用 `npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code` 校验或恢复锁定的构建副本；不要手工修改副本，修改 skill 应在 `hongmengchen/skills` 中进行。
 - 版本号在 `main.go` 的 `var version`；打 tag（`git tag vX.Y.Z && git push origin vX.Y.Z`）
-  会触发 `.github/workflows` 构建五个平台的二进制并发布到 Releases，先 bump 再打 tag。
-- 改完跑 `gofmt -l .`、`go vet ./...`、`go test ./...`、`go build -o kube-token .`。
+  会触发 `.github/workflows` 构建六个平台的二进制并发布到 Releases，先 bump 再打 tag。
+- 改完检查 `gofmt -l .`、`go vet ./...` 和 `go build -o kube-token .`。`go test ./...` 只在不挂载用户目录、凭据或配置的隔离环境中运行；不要在 Windows 主机直接运行完整测试。
 - **不要往仓库里写任何公司内部信息**：Vault 地址、挂载点、角色名、用户名、namespace、集群 ARN
   只能出现在本机配置或测试里的假数据（如 `alice`、`creds/my-role`、`demo`）。提交前可以自查：
 

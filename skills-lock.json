@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "kube-token": {
+      "commit": "36f135390159cbc16e7e6df14a86c2d53bc7af2e",
+      "computedHash": "da3ff8eaa898898a6cb74f92f5ddc69a7d41a587946cbfe5fa3b8263545c586d",
+      "skillPath": "kube-token/SKILL.md",
+      "source": "hongmengchen/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
