@@ -2,6 +2,13 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.8.1] - 2026-12-10
+
+### 变更
+
+- Agent skill 改由统一 skills 仓库维护，按锁定提交内嵌到二进制；源码保留生成副本，支持 `go install`。
+- CI 和发布流程校验锁定 skill；开发测试要求隔离用户配置和凭据，避免 Windows 测试写入真实文件。
+
 ## [0.8.0] - 2026-11-18
 
 ### 新增
