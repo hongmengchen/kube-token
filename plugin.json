@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "kube-token",
+  "name": "Kube Token",
+  "description": "管理本地 kubeconfig 凭据",
+  "version": "0.9.0",
+  "repository": "hongmengchen/kube-token",
+  "runtime": "tui",
+  "engines": {
+    "harnessTerminal": 1
+  },
+  "contributes": {
+    "launch": "foreground",
+    "skill": true
+  },
+  "platforms": [
+    "darwin/amd64",
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64",
+    "windows/amd64",
+    "windows/arm64"
+  ]
+}

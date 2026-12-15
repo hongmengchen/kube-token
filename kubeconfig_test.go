@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -204,7 +205,7 @@ func TestApplyTokenWithoutKubectl(t *testing.T) {
 	if !after[1].HasExec {
 		t.Fatal("exec user 被改坏了")
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("文件权限变了: %v", st.Mode().Perm())
 	}
 }

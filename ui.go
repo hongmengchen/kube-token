@@ -1015,7 +1015,7 @@ func (m model) viewList() string {
 	if m.canUpdate() {
 		hints = append(hints, "U", "升级")
 	}
-	hints = append(hints, "q", "退出")
+	hints = append(hints, "q", exitHint())
 	b.WriteString(styles.Hints(hints...))
 	return b.String()
 }

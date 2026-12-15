@@ -2,6 +2,11 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.0] - 2026-12-15
+
+- 支持 Harness Terminal v1 插件协议，提供离线清单和返回提示，保留原命令与配置。
+- 修正 Windows 测试环境的文件权限与目录兼容性检查。
+
 ## [0.8.1] - 2026-12-10
 
 ### 变更

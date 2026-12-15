@@ -12,12 +12,13 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.8.1"
+var version = "0.9.0"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
 
 用法:
+  kube-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   kube-token                        打开 TUI
   kube-token list                   列出扫描到的 user（同 -list）
   kube-token refresh [--force]      免密从 Vault 换 token（到期前；可放 cron/launchd）
@@ -38,6 +39,10 @@ func usage() {
 }
 
 func main() {
+	if pluginInfo(os.Args[1:], os.Stdout) {
+		return
+	}
+
 	// 子命令
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
