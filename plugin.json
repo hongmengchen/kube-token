@@ -3,7 +3,7 @@
   "id": "kube-token",
   "name": "Kube Token",
   "description": "管理本地 kubeconfig 凭据",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "repository": "hongmengchen/kube-token",
   "runtime": "tui",
   "engines": {
@@ -20,5 +20,35 @@
     "linux/arm64",
     "windows/amd64",
     "windows/arm64"
-  ]
+  ],
+  "desk": {
+    "label": "Kube",
+    "letter": "K",
+    "color": "#3865c8",
+    "title": "管理 Kubernetes 用户",
+    "hint": "选择目标用户，核对配置文件和集群后再操作。",
+    "config": "读取 ~/.kube 下的配置。HD 不转发自定义 KUBECONFIG 环境变量。",
+    "keys": [
+      [
+        "↑ ↓",
+        "选择用户"
+      ],
+      [
+        "Enter",
+        "手动更新"
+      ],
+      [
+        "V",
+        "从 Vault 获取"
+      ],
+      [
+        "R",
+        "重新扫描配置"
+      ],
+      [
+        "Q",
+        "退出工具"
+      ]
+    ]
+  }
 }

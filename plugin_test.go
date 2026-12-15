@@ -41,3 +41,14 @@ func TestPluginContract(t *testing.T) {
 		t.Fatal("standalone exit")
 	}
 }
+
+func TestDeskIntegration(t *testing.T) {
+	t.Setenv("HARNESS_DESK_PLUGIN", "kube-token")
+	if exitHint() != "返回 Harness Desk" {
+		t.Fatal("wrong host hint")
+	}
+	t.Setenv("HARNESS_DESK_PLUGIN", "other")
+	if inDesk() {
+		t.Fatal("unrelated plugin marker")
+	}
+}

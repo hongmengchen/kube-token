@@ -2,6 +2,11 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.1] - 2026-12-15
+
+- 发布适用于 Harness Desk v1.2.1 及以上版本的 Windows x64 终端插件，保留独立版和 Harness Terminal 入口。
+- 插件校验程序摘要，使用独立版的本地配置，按 Esc 返回 Desk。
+
 ## [0.9.0] - 2026-12-15
 
 - 支持 Harness Terminal v1 插件协议，提供离线清单和返回提示，保留原命令与配置。

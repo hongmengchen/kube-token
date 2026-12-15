@@ -176,6 +176,9 @@ func newModel(entries []Entry, scanErrs []error) model {
 }
 
 func (m model) Init() tea.Cmd {
+	if inDesk() {
+		return nil
+	}
 	return tea.Batch(checkVersionCmd(), tea.Tick(2*time.Second, func(time.Time) tea.Msg {
 		return autoTickMsg{}
 	}))
@@ -212,7 +215,7 @@ func checkVersionCmd() tea.Cmd {
 }
 
 func (m model) canUpdate() bool {
-	return m.updatedTo == "" && m.latest != "" && isNewer(m.latest, version)
+	return !inDesk() && m.updatedTo == "" && m.latest != "" && isNewer(m.latest, version)
 }
 
 // selfUpdateCmd 下载并替换当前可执行文件；替换后要重开程序才会用上新版本
@@ -269,6 +272,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case autoTickMsg:
+		if inDesk() {
+			return m, nil
+		}
 		next := autoTickCmd()
 		if m.state != viewList || m.autoBusy || m.cfg == nil || !m.cfg.AutoUpdate {
 			return m, next
@@ -453,6 +459,10 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "v":
 			return m.startVaultFlow()
 		case "a":
+			if inDesk() {
+				m.note = "请在独立工具中管理自动换新"
+				return m, nil
+			}
 			return m.toggleAuto()
 		case "c":
 			m.openConfigForm()
@@ -990,6 +1000,9 @@ func (m model) viewList() string {
 	}
 	autoLine := styles.Key.Render("a") + styles.Dim.Render(" 自动更新 ") + autoOn +
 		styles.Dim.Render("    "+m.sessionText())
+	if inDesk() {
+		autoLine = styles.Dim.Render("仅手动刷新    " + m.sessionText())
+	}
 	b.WriteString(m.withLogo(
 		styles.Title.Render("kube-token")+styles.Dim.Render("  v"+version+"  选择要更新的 user"),
 		stats+m.updateStatus(),
@@ -1011,7 +1024,10 @@ func (m model) viewList() string {
 	}
 
 	b.WriteString("\n")
-	hints := []string{"↑↓", "选择", "enter", "手动粘贴", "v", "从 Vault 获取", "a", "自动更新", "c", "配置"}
+	hints := []string{"↑↓", "选择", "enter", "手动粘贴", "v", "从 Vault 获取", "c", "配置"}
+	if !inDesk() {
+		hints = append(hints, "a", "自动更新")
+	}
 	if m.canUpdate() {
 		hints = append(hints, "U", "升级")
 	}
@@ -1022,6 +1038,9 @@ func (m model) viewList() string {
 
 // updateStatus 显示当前版本之外的一小段状态：检查中 / 已是最新 / 可升级 / 已升级
 func (m model) updateStatus() string {
+	if inDesk() {
+		return styles.Dim.Render("  ·  由 HD 管理版本")
+	}
 	switch {
 	case m.updatedTo != "":
 		return styles.Good.Render("  ·  已更新到 " + m.updatedTo + "，重开生效")

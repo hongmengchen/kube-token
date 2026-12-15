@@ -24,6 +24,19 @@
   ↑↓ 选择  ·  enter 手动粘贴  ·  v 从 Vault 获取  ·  a 自动更新  ·  c 配置  ·  q 退出
 ```
 
+## Harness Desk 插件
+
+[Harness Desk](https://github.com/hongmengchen/harness-desk) v1.2.1 及以上的 Windows x64 版支持这个可选插件。准备好 Node.js 24，在「插件 → 发现」搜索 **Kube Token** 并安装。点击侧栏的「Kube」，再点击右上角的「在终端打开」。在工具主界面按 Esc 退出。
+
+```powershell
+hd discover
+hd install kube-token --yes
+hd run kube-token --tui
+hd run kube-token --json -- --version
+```
+
+HD 插件包与独立版复用同一份 Windows 可执行文件。校验程序和查看使用说明不读取凭据。读取 ~/.kube 下的配置。HD 不转发自定义 KUBECONFIG 环境变量。在终端中确认的修改会影响共用配置。HD 入口不执行自动换新，由插件中心管理版本。卸载插件保留用户配置。请勿在参数中传递凭据。
+
 ## Harness Terminal 插件
 
 可以独立使用，也可以从 [Harness Terminal](https://github.com/hongmengchen/harness-terminal) 的终端列表打开。两种入口使用同一个可执行文件和现有配置。退出插件后返回管理器。

@@ -68,6 +68,18 @@ jobs:
             -o "dist/kube-token_${GOOS}_${GOARCH}${ext}" .
           if [ "$GOOS/$GOARCH" = linux/amd64 ]; then cp plugin.json dist/; fi
           ls -l dist
+      - name: Fetch the pinned Harness Desk adapter
+        if: matrix.goos == 'windows' && matrix.goarch == 'amd64'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: hongmengchen/harness-desk
+          ref: e14417aec4a424f7eda57b028a8a2bec0ca72a09
+          sparse-checkout: sdk/terminal-package
+          persist-credentials: false
+          path: .desk-sdk
+      - name: Package the same Windows executable for Harness Desk
+        if: matrix.goos == 'windows' && matrix.goarch == 'amd64'
+        run: python3 .desk-sdk/sdk/terminal-package/pack.py . dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kube-token_${{ matrix.goos }}_${{ matrix.goarch }}
@@ -87,6 +99,7 @@ jobs:
       - name: checksums
         working-directory: dist
         run: |
+          test -s "kube-token-plugin.zip"
           sha256sum * > checksums.txt
           cat checksums.txt
           sha256sum --check checksums.txt

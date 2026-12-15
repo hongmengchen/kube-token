@@ -23,7 +23,14 @@ func pluginInfo(args []string, out io.Writer) bool {
 	return true
 }
 
+func inDesk() bool {
+	return os.Getenv("HARNESS_DESK_PLUGIN") == "kube-token"
+}
+
 func exitHint() string {
+	if inDesk() {
+		return "返回 Harness Desk"
+	}
 	if os.Getenv("HMCK_PLUGIN_PROTOCOL") == "1" {
 		return "返回 Harness Terminal"
 	}
