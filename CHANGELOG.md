@@ -2,6 +2,11 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.2] - 2026-12-16
+
+- 启用「值班员」系列的蓝色六边形机器人，终端根据可用空间选择六行或三行像素版。
+- 独立终端、Harness Terminal 和 Harness Desk 使用同一角色。HD 插件的侧栏和引导页共用项目 SVG。
+
 ## [0.9.1] - 2026-12-15
 
 - 发布适用于 Harness Desk v1.2.1 及以上版本的 Windows x64 终端插件，保留独立版和 Harness Terminal 入口。

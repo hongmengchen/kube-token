@@ -73,7 +73,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: hongmengchen/harness-desk
-          ref: e14417aec4a424f7eda57b028a8a2bec0ca72a09
+          ref: 7a51abb50360d212214d6fcc8f025fabb6f5058b
           sparse-checkout: sdk/terminal-package
           persist-credentials: false
           path: .desk-sdk

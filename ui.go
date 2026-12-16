@@ -967,27 +967,6 @@ func (m model) View() string {
 	return "\n" + body + "\n"
 }
 
-// logoLines 是终端里的招牌，和 docs/logo.svg 同一套几何：六边形 + K（kube / kubeconfig）；
-// 只用窄字符，不碰 ◆ ● 这类宽度含糊的符号，字符画在任何终端都不会错位
-var logoLines = []string{
-	"╱───╲",
-	"│ K │",
-	"╲───╱",
-}
-
-// withLogo 把 logo 摆在左边，右边逐行接上文字
-func (m model) withLogo(lines ...string) string {
-	var b strings.Builder
-	for i, l := range logoLines {
-		b.WriteString(styles.Accent.Render(l))
-		if i < len(lines) && lines[i] != "" {
-			b.WriteString("  " + lines[i])
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
 func (m model) viewList() string {
 	var b strings.Builder
 	stats := styles.Dim.Render("没有发现可用的 kubeconfig")
@@ -1003,11 +982,7 @@ func (m model) viewList() string {
 	if inDesk() {
 		autoLine = styles.Dim.Render("仅手动刷新    " + m.sessionText())
 	}
-	b.WriteString(m.withLogo(
-		styles.Title.Render("kube-token")+styles.Dim.Render("  v"+version+"  选择要更新的 user"),
-		stats+m.updateStatus(),
-		autoLine,
-	))
+
 	b.WriteString("\n")
 
 	for i, e := range m.entries {
@@ -1033,7 +1008,11 @@ func (m model) viewList() string {
 	}
 	hints = append(hints, "q", exitHint())
 	b.WriteString(styles.Hints(hints...))
-	return b.String()
+	return brandHeader(m.width, m.height-lipgloss.Height(b.String())-5,
+		styles.Title.Render("kube-token")+styles.Dim.Render("  v"+version+"  选择要更新的 user"),
+		stats+m.updateStatus(),
+		autoLine,
+	) + b.String()
 }
 
 // updateStatus 显示当前版本之外的一小段状态：检查中 / 已是最新 / 可升级 / 已升级
