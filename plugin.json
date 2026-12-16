@@ -3,7 +3,7 @@
   "id": "kube-token",
   "name": "Kube Token",
   "description": "管理本地 kubeconfig 凭据",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "repository": "hongmengchen/kube-token",
   "runtime": "tui",
   "engines": {
