@@ -2,17 +2,21 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -27,7 +31,8 @@ type vaultConfig struct {
 	Target    vaultTarget `yaml:"target,omitempty"`
 	TLS       vaultTLS    `yaml:"tls,omitempty"`
 	// AutoUpdate 打开后，token 快过期时自动从 Vault 换新（TUI 里按 a 切换）
-	AutoUpdate bool `yaml:"auto_update,omitempty"`
+	AutoUpdate   bool          `yaml:"auto_update,omitempty"`
+	LoginTimeout time.Duration `yaml:"login_timeout,omitempty"`
 }
 
 type vaultAuth struct {
@@ -121,8 +126,11 @@ func (c *vaultConfig) validate() error {
 	if c.Addr == "" {
 		return errors.New("Vault 地址不能为空")
 	}
-	if _, err := url.Parse(c.Addr); err != nil {
-		return fmt.Errorf("Vault 地址不合法: %w", err)
+	if err := c.checkAddress(); err != nil {
+		return err
+	}
+	if c.LoginTimeout < 0 {
+		return errors.New("login_timeout 需要正数时长，例如 2m")
 	}
 	if c.Auth.Username == "" && c.Auth.Method != "token" {
 		return errors.New("用户名为空")
@@ -131,6 +139,32 @@ func (c *vaultConfig) validate() error {
 		return errors.New("密钥路径不能为空")
 	}
 	return nil
+}
+
+func (c *vaultConfig) checkAddress() error {
+	u, err := url.Parse(c.Addr)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.New("请检查 Vault 地址，填写 http 或 https 服务地址")
+	}
+	return nil
+}
+
+const (
+	vaultLogin  = "Vault 登录"
+	vaultIssue  = "Vault 获取令牌"
+	vaultRenew  = "Vault 续期"
+	vaultHealth = "Vault 健康检查"
+)
+
+func (c *vaultConfig) loginTimeout() time.Duration {
+	if c.LoginTimeout > 0 {
+		return c.LoginTimeout
+	}
+	// LDAP may still be waiting for a directory response after 30 seconds.
+	if strings.EqualFold(c.Auth.Method, "ldap") || c.Auth.Method == "" {
+		return 2 * time.Minute
+	}
+	return 30 * time.Second
 }
 
 func newVaultHTTPClient(cfg *vaultConfig) (*http.Client, error) {
@@ -152,18 +186,89 @@ func newVaultHTTPClient(cfg *vaultConfig) (*http.Client, error) {
 	return &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: tlsCfg,
-			Proxy:           http.ProxyFromEnvironment,
+			TLSClientConfig:     tlsCfg,
+			DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			Proxy:               http.ProxyFromEnvironment,
 		},
 	}, nil
 }
 
-func (c *vaultConfig) request(method, path, token string, body any) (map[string]any, error) {
+// Only display the operation and stage. url.Error contains the login name and request URL.
+func vaultTransportError(op, stage string, d time.Duration, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	var n net.Error
+	if errors.As(err, &n) && n.Timeout() {
+		hint := "请检查网络、VPN 或代理设置。"
+		if stage == "等待响应" || stage == "读取响应" {
+			hint = "请稍后重试，持续超时请检查 Vault 服务状态。"
+			if op == vaultLogin {
+				hint = "若持续超时，请检查 Vault 与认证服务的连接。"
+			}
+		}
+		return fmt.Errorf("%s超时（%s，%s）\n%s", op, stage, d, hint)
+	}
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &dns):
+		return fmt.Errorf("%s失败，无法解析服务地址。请检查 DNS 和 VPN。", op)
+	case errors.As(err, &cert):
+		return fmt.Errorf("%s失败，TLS 证书验证未通过。请检查服务地址和 CA 证书。", op)
+	default:
+		return fmt.Errorf("%s失败（%s）。请检查网络、VPN 和代理设置。", op, stage)
+	}
+}
+
+type vaultHTTPError struct {
+	op     string
+	status int
+	detail string
+}
+
+func (e *vaultHTTPError) Error() string {
+	return fmt.Sprintf("%s失败（HTTP %d）%s", e.op, e.status, e.detail)
+}
+
+func vaultResponseError(op string, status int, body []byte) error {
+	// Never echo an arbitrary gateway page, request path or secret from a failed response.
+	var detail string
+	switch status {
+	case 401, 403:
+		detail = "，请检查登录状态和权限。"
+	case 404:
+		detail = "，请检查 Vault 挂载点和请求路径。"
+	case 429:
+		detail = "，请稍后再试。"
+	case 502, 503, 504:
+		detail = "，网关或上游服务暂时不可用。"
+	}
+	var payload struct {
+		Errors []string `json:"errors"`
+	}
+	if status == 400 || status == 403 {
+		_ = json.Unmarshal(body, &payload)
+		for _, msg := range payload.Errors {
+			if op == vaultLogin && strings.EqualFold(msg, "invalid username or password") {
+				detail = "，用户名或密码错误（invalid username or password）。"
+			}
+		}
+	}
+	return &vaultHTTPError{op, status, detail}
+}
+
+func (c *vaultConfig) request(ctx context.Context, op, path, token string, body any) (map[string]any, error) {
 	client, err := newVaultHTTPClient(c)
 	if err != nil {
 		return nil, err
 	}
 
+	defer client.CloseIdleConnections()
+	if op == vaultLogin {
+		client.Timeout = c.loginTimeout()
+	}
 	var reader io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -173,9 +278,9 @@ func (c *vaultConfig) request(method, path, token string, body any) (map[string]
 		reader = bytes.NewReader(buf)
 	}
 
-	req, err := http.NewRequest(method, c.Addr+"/v1/"+strings.TrimLeft(path, "/"), reader)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Addr+"/v1/"+strings.TrimLeft(path, "/"), reader)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("Vault 请求地址无效，请检查配置")
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -187,28 +292,17 @@ func (c *vaultConfig) request(method, path, token string, body any) (map[string]
 		req.Header.Set("X-Vault-Namespace", c.Namespace)
 	}
 
-	resp, err := client.Do(req)
+	status, data, err := sendVaultRequest(client, req, op)
 	if err != nil {
-		return nil, fmt.Errorf("连不上 Vault（%s）: %w", c.Addr, err)
+		return nil, err
 	}
-	defer resp.Body.Close()
-
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
-		msg := strings.TrimSpace(string(data))
-		var e struct {
-			Errors []string `json:"errors"`
-		}
-		if json.Unmarshal(data, &e) == nil && len(e.Errors) > 0 {
-			msg = strings.Join(e.Errors, "; ")
-		}
-		return nil, fmt.Errorf("Vault 返回 %d: %s", resp.StatusCode, msg)
+	if status < 200 || status >= 300 {
+		return nil, vaultResponseError(op, status, data)
 	}
-
 	var out map[string]any
 	if len(data) > 0 {
 		if err := json.Unmarshal(data, &out); err != nil {
-			return nil, fmt.Errorf("解析响应失败: %w", err)
+			return nil, fmt.Errorf("%s失败，未收到有效的 JSON 响应", op)
 		}
 	}
 	return out, nil
@@ -216,7 +310,7 @@ func (c *vaultConfig) request(method, path, token string, body any) (map[string]
 
 // vaultLoginSession 用 LDAP/username-password 换 Vault client token；
 // method=token 时直接把密码当 token
-func vaultLoginSession(cfg *vaultConfig, password string) (vaultSession, error) {
+func vaultLoginSession(ctx context.Context, cfg *vaultConfig, password string) (vaultSession, error) {
 	if cfg.Auth.Method == "token" {
 		if strings.TrimSpace(password) == "" {
 			return vaultSession{}, errors.New("Vault token 为空")
@@ -225,7 +319,7 @@ func vaultLoginSession(cfg *vaultConfig, password string) (vaultSession, error) 
 	}
 
 	path := fmt.Sprintf("auth/%s/login/%s", cfg.Auth.Path, url.PathEscape(cfg.Auth.Username))
-	out, err := cfg.request(http.MethodPost, path, "", map[string]string{"password": password})
+	out, err := cfg.request(ctx, vaultLogin, path, "", map[string]string{"password": password})
 	if err != nil {
 		return vaultSession{}, err
 	}
@@ -238,28 +332,12 @@ func vaultLoginSession(cfg *vaultConfig, password string) (vaultSession, error) 
 }
 
 // vaultFetchTokenWithSession 用已有的 client token 读 creds 接口，取服务账号 token
-func vaultFetchTokenWithSession(cfg *vaultConfig, s vaultSession) (string, error) {
-	out, err := cfg.request(http.MethodPost, cfg.Secret.Path, s.Token, cfg.Secret.Params)
+func vaultFetchTokenWithSession(ctx context.Context, cfg *vaultConfig, s vaultSession) (string, error) {
+	out, err := cfg.request(ctx, vaultIssue, cfg.Secret.Path, s.Token, cfg.Secret.Params)
 	if err != nil {
 		return "", err
 	}
 	return tokenFromVaultResponse(out)
-}
-
-// vaultFetchToken 用密码登录，成功后把 Vault 登录存到本机，之后就能免密换 token。
-// method=token 时用户给的本身就是 token，不落盘，免密请用 VAULT_TOKEN 环境变量。
-func vaultFetchToken(cfg *vaultConfig, password string) (string, error) {
-	if err := cfg.validate(); err != nil {
-		return "", err
-	}
-	s, err := vaultLoginSession(cfg, password)
-	if err != nil {
-		return "", err
-	}
-	if cfg.Auth.Method != "token" {
-		_, _ = saveVaultSession(cfg, s)
-	}
-	return vaultFetchTokenWithSession(cfg, s)
 }
 
 func tokenFromVaultResponse(out map[string]any) (string, error) {
@@ -291,4 +369,36 @@ func firstString(m map[string]any, keys []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func sendVaultRequest(client *http.Client, req *http.Request, op string) (int, []byte, error) {
+	var phase atomic.Value
+	phase.Store("建立连接")
+	trace := &httptrace.ClientTrace{
+		DNSStart:          func(httptrace.DNSStartInfo) { phase.Store("解析地址") },
+		ConnectStart:      func(string, string) { phase.Store("连接服务") },
+		TLSHandshakeStart: func() { phase.Store("TLS 握手") },
+		GotConn:           func(httptrace.GotConnInfo) { phase.Store("发送请求") },
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				phase.Store("等待响应")
+			}
+		},
+	}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, vaultTransportError(op, phase.Load().(string), time.Since(start).Round(time.Millisecond), err)
+	}
+	defer resp.Body.Close()
+	const limit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return 0, nil, vaultTransportError(op, "读取响应", time.Since(start).Round(time.Millisecond), err)
+	}
+	if len(data) > limit {
+		return 0, nil, fmt.Errorf("%s失败，响应过大", op)
+	}
+	return resp.StatusCode, data, nil
 }

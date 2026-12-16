@@ -208,12 +208,21 @@ secret:
 还有几个不在表单里的可选项，需要时手动编辑这个文件（`auto_update` 也可以在 TUI 里按 `a` 切换）：
 
 ```yaml
+login_timeout: 2m             # 可选，使用 Vault 密码登录时的等待上限
 namespace: <vault-namespace>   # 多租户 Vault 才需要，会变成 X-Vault-Namespace
 auto_update: true              # token 到期前自动换新（等同 TUI 里按 a）
 tls:
     ca_cert: /path/to/ca.pem   # 公司自签证书
     insecure: true             # 跳过证书校验，仅用于内网测试
 ```
+
+### 排查 Vault 登录超时
+
+运行 `kube-token doctor`。命令只向配置的 Vault 地址发送一次 `GET /v1/sys/health`，不发送密码或 Vault 令牌，不读取和改写 kubeconfig。健康接口的 HTTP 429 在响应确认节点已解封且为 standby 时表示备用节点。健康检查成功只说明能访问该节点，LDAP 登录、权限和令牌签发需要分别验证。
+
+LDAP 登录默认最多等待 2 分钟。其他密码登录、续期、令牌签发默认各 30 秒。TCP 连接和 TLS 握手各有 10 秒上限。可在配置根级写入 `login_timeout: 150s`，只调整密码登录上限。TUI 保存配置时会保留该值。
+
+按 `v` 后界面显示当前步骤和耗时。按 `Esc` 可取消本次等待，迟到的结果不会打开确认页。已经完成的登录可能已保存在本机。超时后不会自动重发密码，按 `v` 可手动重试。若反复在等待登录响应时超时，请向管理员提供发生时间、步骤和耗时，检查 Vault 请求转发与认证服务状态。
 
 ### 流程与安全
 
@@ -222,7 +231,7 @@ tls:
 3. 拿到 token 后进确认页，来源显示 `Vault`；enter 才会真正写进 kubeconfig
 4. 密码只在登录那一次用，不落盘；换到的 Vault client token（不是密码）存到本机 `session.json`（`0600`），之后 `v` 和自动更新都直接用它，快到期时先 `renew-self` 续期
 
-登录失败会停在提示页显示 Vault 返回的错误（比如 `invalid username or password`），密码输错不会有副作用。token 已经取到但文件写入失败时，回退到列表重来即可。
+登录失败会显示请求阶段和脱敏后的错误（比如 `invalid username or password`），密码输错不会有副作用。token 已经取到但文件写入失败时，回退到列表重来即可。
 
 ### 自动更新（免密）
 

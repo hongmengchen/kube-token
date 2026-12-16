@@ -3,7 +3,7 @@
   "id": "kube-token",
   "name": "Kube Token",
   "description": "管理本地 kubeconfig 凭据",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "repository": "hongmengchen/kube-token",
   "runtime": "tui",
   "engines": {
@@ -38,7 +38,7 @@
       ],
       [
         "V",
-        "从 Vault 获取"
+        "从 Vault 获取，等待时按 Esc 取消"
       ],
       [
         "R",

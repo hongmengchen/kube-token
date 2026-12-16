@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -50,14 +51,18 @@ type model struct {
 	note     string
 
 	// Vault
-	cfg       *vaultConfig
-	pass      textinput.Model
-	fields    []textinput.Model
-	focus     int
-	source    string // token 来源：Vault / 手动
-	workText  string
-	message   string
-	messageOK bool
+	cfg          *vaultConfig
+	pass         textinput.Model
+	fields       []textinput.Model
+	focus        int
+	source       string // token 来源：Vault / 手动
+	workText     string
+	vaultCtx     context.Context
+	vaultCancel  context.CancelFunc
+	vaultStarted time.Time
+	message      string
+	messageOK    bool
+	vaultRetry   bool
 
 	// 写入方式：kubectl / 内置
 	kubectlPath string
@@ -97,6 +102,8 @@ type applyDoneMsg struct {
 }
 
 type vaultDoneMsg struct {
+	ctx   context.Context
+	login *vaultSession
 	token string
 	err   error
 }
@@ -189,17 +196,75 @@ func autoTickCmd() tea.Cmd {
 	return tea.Tick(time.Minute, func(time.Time) tea.Msg { return autoTickMsg{} })
 }
 
-// vaultFetchCachedCmd 用 VAULT_TOKEN 或本机保存的登录拿 token，不经过密码
-func vaultFetchCachedCmd(cfg *vaultConfig) tea.Cmd {
-	return func() tea.Msg {
-		tok, err := vaultFetchTokenAuto(cfg)
-		return vaultDoneMsg{token: tok, err: err}
+// One cancellable operation spans login and issuance. A late result cannot
+// complete a later operation, even when it targets the same user.
+func (m *model) startVaultRequest(password string) tea.Cmd {
+	ctx, cancel := context.WithCancel(context.Background())
+	m.vaultCtx, m.vaultCancel = ctx, cancel
+	m.vaultStarted = time.Now()
+	m.state = viewWorking
+	cfg := m.cfg
+	if password == "" {
+		m.workText = "正在用已有的 Vault 登录获取令牌"
+		return tea.Batch(m.spin.Tick, func() tea.Msg {
+			tok, err := vaultFetchTokenAuto(ctx, cfg)
+			return vaultDoneMsg{ctx: ctx, token: tok, err: err}
+		})
 	}
+	m.workText = fmt.Sprintf("正在登录 Vault（最长 %s）", cfg.loginTimeout())
+	if cfg.Auth.Method == "token" {
+		m.workText = "正在准备 Vault 令牌"
+	}
+	return tea.Batch(m.spin.Tick, func() tea.Msg {
+		if err := cfg.validate(); err != nil {
+			return vaultDoneMsg{ctx: ctx, err: err}
+		}
+		session, err := vaultLoginSession(ctx, cfg, password)
+		return vaultDoneMsg{ctx: ctx, login: &session, err: err}
+	})
+}
+
+func (m *model) endVaultRequest() {
+	if m.vaultCancel != nil {
+		m.vaultCancel()
+	}
+	m.vaultCtx, m.vaultCancel = nil, nil
+}
+
+func (m *model) vaultResult(msg vaultDoneMsg) tea.Cmd {
+	if msg.ctx == nil || m.vaultCtx != msg.ctx {
+		return nil
+	}
+	if msg.err == nil && msg.login != nil {
+		cfg, s := m.cfg, *msg.login
+		if cfg.Auth.Method != "token" {
+			_, _ = saveVaultSession(cfg, s)
+			m.session = loadVaultSession(cfg)
+		}
+		m.vaultStarted = time.Now()
+		m.workText = "正在向 Vault 获取 Kubernetes 令牌"
+		return func() tea.Msg {
+			tok, err := vaultFetchTokenWithSession(msg.ctx, cfg, s)
+			return vaultDoneMsg{ctx: msg.ctx, token: tok, err: err}
+		}
+	}
+	m.endVaultRequest()
+	m.session = loadVaultSession(m.cfg)
+	if msg.err != nil {
+		m.showMessage(msg.err.Error(), false)
+		m.vaultRetry = true
+		return nil
+	}
+	m.input.SetValue(msg.token)
+	m.input.CursorEnd()
+	m.source = "Vault"
+	m.state = viewConfirm
+	return nil
 }
 
 func autoRefreshCmd(cfg *vaultConfig, e Entry) tea.Cmd {
 	return func() tea.Msg {
-		tok, err := vaultFetchTokenAuto(cfg)
+		tok, err := vaultFetchTokenAuto(context.Background(), cfg)
 		return autoRefreshDoneMsg{entry: e, token: tok, err: err}
 	}
 }
@@ -343,6 +408,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
+			m.endVaultRequest()
 			return m, tea.Quit
 		}
 		return m.handleKey(msg)
@@ -361,19 +427,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.spin.Tick, applyCmd(m.selected, tok, msg.path))
 
 	case vaultDoneMsg:
-		// 密码登录成功后 session.json 已经写好，这里同步一下界面状态
-		m.session = loadVaultSession(m.cfg)
-		if msg.err != nil {
-			m.state = viewMessage
-			m.message = msg.err.Error()
-			m.messageOK = false
-			return m, nil
-		}
-		m.input.SetValue(msg.token)
-		m.input.CursorEnd()
-		m.source = "Vault"
-		m.state = viewConfirm
-		return m, nil
+		cmd := m.vaultResult(msg)
+		return m, cmd
 
 	case applyDoneMsg:
 		// 自动更新是后台行为：写完直接回列表，用一行提示说明结果，不弹结果页
@@ -545,6 +600,7 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch k.String() {
 		case "esc":
 			m.pass.Blur()
+			m.pass.Reset()
 			m.source = ""
 			m.state = viewList
 			return m, nil
@@ -555,13 +611,9 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.pass.Blur()
-			m.state = viewWorking
-			m.workText = "正在登录 Vault 并获取 token…"
-			cfg := m.cfg
-			return m, tea.Batch(m.spin.Tick, func() tea.Msg {
-				tok, err := vaultFetchToken(cfg, pw)
-				return vaultDoneMsg{token: tok, err: err}
-			})
+			m.pass.Reset()
+			cmd := m.startVaultRequest(pw)
+			return m, cmd
 		}
 		var cmd tea.Cmd
 		m.pass, cmd = m.pass.Update(k)
@@ -608,9 +660,22 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case viewWorking:
-		// 处理过程中忽略按键，等结果
+		if k.String() == "esc" && m.vaultCancel != nil {
+			m.endVaultRequest()
+			m.state = viewList
+			m.source = ""
+			m.note = "已取消等待 Vault，未写入 kubeconfig"
+			return m, nil
+		}
 
 	case viewMessage:
+		if m.vaultRetry {
+			m.vaultRetry = false
+			m.source = ""
+			if k.String() == "v" {
+				return m.startVaultFlow()
+			}
+		}
 		m.state = viewList
 		return m, nil
 
@@ -626,6 +691,7 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *model) showMessage(text string, ok bool) {
 	m.state = viewMessage
+	m.vaultRetry = false
 	m.message = text
 	m.messageOK = ok
 }
@@ -659,9 +725,8 @@ func (m *model) startVaultFlow() (tea.Model, tea.Cmd) {
 
 	// 已经登录过 Vault（或设了 VAULT_TOKEN）：直接拿 token，不再问密码
 	if os.Getenv("VAULT_TOKEN") != "" || m.session != nil {
-		m.state = viewWorking
-		m.workText = "正在用本机保存的 Vault 登录获取 token…"
-		return m, tea.Batch(m.spin.Tick, vaultFetchCachedCmd(m.cfg))
+		cmd := m.startVaultRequest("")
+		return m, cmd
 	}
 
 	m.pass.Focus()
@@ -801,6 +866,7 @@ func (m *model) saveConfigFromForm() {
 	old := m.cfg
 	if old != nil {
 		cfg.Namespace = old.Namespace
+		cfg.LoginTimeout = old.LoginTimeout
 		cfg.TLS = old.TLS
 		cfg.AutoUpdate = old.AutoUpdate
 	}
@@ -1144,6 +1210,10 @@ func (m model) viewConfirm() string {
 
 func (m model) viewWorking() string {
 	text := m.workText
+	if m.vaultCancel != nil {
+		text += fmt.Sprintf("  %s", time.Since(m.vaultStarted).Truncate(time.Second))
+		return styles.Title.Render("kube-token") + "\n\n  " + m.spin.View() + "  " + styles.Dim.Render(text) + "\n\n" + styles.Hints("esc", "取消等待")
+	}
 	if text == "" {
 		text = "正在处理…"
 	}
@@ -1260,13 +1330,17 @@ func (m model) kcProgressText() string {
 }
 
 func (m model) viewMessage() string {
+	hints := styles.Hints("任意键", "返回")
+	if m.vaultRetry {
+		hints = styles.Hints("v", "重新获取", "esc", "返回")
+	}
 	head := styles.Bad.Render("✗ 操作失败")
 	if m.messageOK {
 		head = styles.Good.Render("✓ 完成")
 	}
 	return styles.Title.Render("kube-token") + "  " + head + "\n\n" +
-		"  " + styles.Text.Render(m.message) + "\n\n" +
-		styles.Hints("任意键", "返回")
+		"  " + styles.Text.Width(max(12, m.width-4)).Render(m.message) + "\n\n" +
+		hints
 }
 
 func (m model) viewResult() string {

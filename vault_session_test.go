@@ -74,7 +74,7 @@ func TestVaultLoginCachesSession(t *testing.T) {
 		t.Errorf("到期时间不对: %v", s.ExpiresAt)
 	}
 
-	tok, err = vaultFetchTokenAuto(cfg)
+	tok, err = vaultFetchTokenAuto(t.Context(), cfg)
 	if err != nil || tok != "k8s-token" {
 		t.Fatalf("免密换 token = %q, %v", tok, err)
 	}
@@ -99,7 +99,7 @@ func TestVaultSessionRenews(t *testing.T) {
 	if _, err := saveVaultSession(cfg, *s); err != nil {
 		t.Fatal(err)
 	}
-	got, err := vaultSessionFor(cfg)
+	got, err := vaultSessionFor(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestVaultSessionRejected(t *testing.T) {
 	srv, _ := fakeVaultSession(t)
 	cfg := testVaultConfig(srv.URL)
 
-	if _, err := vaultSessionFor(cfg); err != errNoVaultSession {
+	if _, err := vaultSessionFor(t.Context(), cfg); err != errNoVaultSession {
 		t.Fatalf("没有登录时应返回 errNoVaultSession，got %v", err)
 	}
 
@@ -147,7 +147,7 @@ func TestVaultSessionRejected(t *testing.T) {
 	}
 
 	t.Setenv("VAULT_TOKEN", "env-token")
-	if s, err := vaultSessionFor(cfg); err != nil || s.Token != "env-token" {
+	if s, err := vaultSessionFor(t.Context(), cfg); err != nil || s.Token != "env-token" {
 		t.Errorf("VAULT_TOKEN 优先: %+v %v", s, err)
 	}
 }

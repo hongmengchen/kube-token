@@ -1,10 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,7 +130,7 @@ func sessionFromAuth(auth map[string]any) vaultSession {
 
 // vaultSessionFor 找一份不用密码就能用的登录：VAULT_TOKEN 环境变量优先，
 // 其次是本机保存的 client token；快过期时先 renew-self 续上。
-func vaultSessionFor(cfg *vaultConfig) (vaultSession, error) {
+func vaultSessionFor(ctx context.Context, cfg *vaultConfig) (vaultSession, error) {
 	if tok := strings.TrimSpace(os.Getenv("VAULT_TOKEN")); tok != "" {
 		return vaultSession{Token: tok}.identity(cfg), nil
 	}
@@ -140,7 +140,7 @@ func vaultSessionFor(cfg *vaultConfig) (vaultSession, error) {
 		return vaultSession{}, errNoVaultSession
 	}
 	if s.Renewable && !s.ExpiresAt.IsZero() && time.Until(s.ExpiresAt) < vaultRenewWindow {
-		if err := renewVaultSession(cfg, s); err == nil {
+		if err := renewVaultSession(ctx, cfg, s); err == nil {
 			_, _ = saveVaultSession(cfg, *s)
 		}
 		// 续期失败但 token 还没到期就照常用；到期的会在 loadVaultSession 里被挡掉
@@ -149,8 +149,8 @@ func vaultSessionFor(cfg *vaultConfig) (vaultSession, error) {
 }
 
 // renewVaultSession 用已有 client token 调 renew-self，延长有效期
-func renewVaultSession(cfg *vaultConfig, s *vaultSession) error {
-	out, err := cfg.request(http.MethodPost, "auth/token/renew-self", s.Token, map[string]any{})
+func renewVaultSession(ctx context.Context, cfg *vaultConfig, s *vaultSession) error {
+	out, err := cfg.request(ctx, vaultRenew, "auth/token/renew-self", s.Token, map[string]any{})
 	if err != nil {
 		return err
 	}
@@ -167,20 +167,21 @@ func renewVaultSession(cfg *vaultConfig, s *vaultSession) error {
 }
 
 func isVaultAuthError(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "Vault 返回 403")
+	var e *vaultHTTPError
+	return errors.As(err, &e) && e.status == 403
 }
 
 // vaultFetchTokenAuto 不需要密码：用 VAULT_TOKEN 或本机保存的登录读 creds
-func vaultFetchTokenAuto(cfg *vaultConfig) (string, error) {
+func vaultFetchTokenAuto(ctx context.Context, cfg *vaultConfig) (string, error) {
 	if err := cfg.validate(); err != nil {
 		return "", err
 	}
-	s, err := vaultSessionFor(cfg)
+	s, err := vaultSessionFor(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
-	tok, err := vaultFetchTokenWithSession(cfg, s)
-	if err != nil && isVaultAuthError(err) {
+	tok, err := vaultFetchTokenWithSession(ctx, cfg, s)
+	if isVaultAuthError(err) && os.Getenv("VAULT_TOKEN") == "" && ctx.Err() == nil {
 		_ = clearVaultSession()
 		return "", fmt.Errorf("%w；Vault 登录可能已失效，请在 TUI 里按 v 重新输入密码", err)
 	}

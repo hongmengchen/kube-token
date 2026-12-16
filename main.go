@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.9.2"
+var version = "0.9.3"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
@@ -22,6 +23,7 @@ func usage() {
   kube-token                        打开 TUI
   kube-token list                   列出扫描到的 user（同 -list）
   kube-token refresh [--force]      免密从 Vault 换 token（到期前；可放 cron/launchd）
+  kube-token doctor                 检查 Vault 连接，不登录或写入凭据
   kube-token logout                 忘掉本机保存的 Vault 登录
   kube-token skill                  把 agent skill 装到 ~/.claude/skills（旧版本会覆盖）
   kube-token upgrade [--check]      更新到最新版本
@@ -57,6 +59,8 @@ func main() {
 			return
 		case "refresh":
 			os.Exit(runRefresh(os.Args[2:]))
+		case "doctor":
+			os.Exit(runDoctor())
 		case "logout":
 			os.Exit(runLogout())
 		case "skill":
@@ -276,7 +280,7 @@ func runRefresh(args []string) int {
 		return 0
 	}
 
-	tok, err := vaultFetchTokenAuto(cfg)
+	tok, err := vaultFetchTokenAuto(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "错误: "+err.Error())
 		if errors.Is(err, errNoVaultSession) {

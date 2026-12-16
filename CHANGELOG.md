@@ -2,6 +2,12 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.3] - 2026-12-16
+
+- LDAP 登录默认等待上限从 30 秒调整为 2 分钟，可配置 `login_timeout`。连接和 TLS 握手各设 10 秒上限。
+- 手动获取时分阶段显示耗时，支持 Esc 取消，失败后可按 v 重试。隐藏原始登录 URL 和未经筛选的服务端错误正文。
+- 新增 `kube-token doctor`，不带登录信息检查 Vault 健康状态。
+
 ## [0.9.2] - 2026-12-16
 
 - 启用「值班员」系列的蓝色六边形机器人，终端根据可用空间选择六行或三行像素版。
