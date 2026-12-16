@@ -2,6 +2,10 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.4] - 2026-12-16
+
+- 从 Vault 获取凭据或写入配置时，保留用户和配置文件列表，在底部显示当前步骤。等待 Vault 时可查看耗时并按 Esc 取消。 详见[版本说明](releases/v0.9.4.md)。
+
 ## [0.9.3] - 2026-12-16
 
 - LDAP 登录默认等待上限从 30 秒调整为 2 分钟，可配置 `login_timeout`。连接和 TLS 握手各设 10 秒上限。

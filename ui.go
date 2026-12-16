@@ -309,6 +309,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
+		if m.state != viewWorking && m.state != viewKcInstall {
+			return m, nil
+		}
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
@@ -1009,14 +1012,12 @@ func (m *model) clampCursor() {
 func (m model) View() string {
 	var body string
 	switch m.state {
-	case viewList:
+	case viewList, viewWorking:
 		body = m.viewList()
 	case viewInput:
 		body = m.viewInput()
 	case viewConfirm:
 		body = m.viewConfirm()
-	case viewWorking:
-		body = m.viewWorking()
 	case viewResult:
 		body = m.viewResult()
 	case viewPass:
@@ -1073,7 +1074,11 @@ func (m model) viewList() string {
 		hints = append(hints, "U", "升级")
 	}
 	hints = append(hints, "q", exitHint())
-	b.WriteString(styles.Hints(hints...))
+	if m.state == viewWorking {
+		b.WriteString(m.viewWorking())
+	} else {
+		b.WriteString(styles.Hints(hints...))
+	}
 	return brandHeader(m.width, m.height-lipgloss.Height(b.String())-5,
 		styles.Title.Render("kube-token")+styles.Dim.Render("  v"+version+"  选择要更新的 user"),
 		stats+m.updateStatus(),
@@ -1210,15 +1215,17 @@ func (m model) viewConfirm() string {
 
 func (m model) viewWorking() string {
 	text := m.workText
-	if m.vaultCancel != nil {
-		text += fmt.Sprintf("  %s", time.Since(m.vaultStarted).Truncate(time.Second))
-		return styles.Title.Render("kube-token") + "\n\n  " + m.spin.View() + "  " + styles.Dim.Render(text) + "\n\n" + styles.Hints("esc", "取消等待")
-	}
 	if text == "" {
 		text = "正在处理…"
 	}
-	return styles.Title.Render("kube-token") + styles.Dim.Render("  处理中") + "\n\n" +
-		"  " + m.spin.View() + "  " + styles.Dim.Render(text)
+	suffix := ""
+	if m.vaultCancel != nil {
+		suffix = fmt.Sprintf("  %s  ", time.Since(m.vaultStarted).Truncate(time.Second)) + styles.Hints("esc", "取消等待")
+	}
+	if m.width > 0 {
+		text = theme.Truncate(text, max(12, m.width-lipgloss.Width(suffix)-6))
+	}
+	return "  " + m.spin.View() + "  " + styles.Dim.Render(text) + suffix
 }
 
 func (m model) viewPass() string {
