@@ -41,6 +41,10 @@ func usage() {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "alerts" && os.Args[2] == "--json" {
+		printCredentialAlert()
+		return
+	}
 	if pluginInfo(os.Args[1:], os.Stdout) {
 		return
 	}

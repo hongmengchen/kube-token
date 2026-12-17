@@ -401,6 +401,12 @@ func verifyClusterNative(file string) (string, error) {
 		return "", fmt.Errorf("解析 YAML 失败: %w", err)
 	}
 
+	return probeCluster(file, &kc)
+}
+
+var errRejected = errors.New("token 未被集群接受（401）")
+
+func probeCluster(file string, kc *kubeConfig) (string, error) {
 	userName, clusterName := "", ""
 	for _, c := range kc.Contexts {
 		if c.Name == kc.CurrentContext {
@@ -468,6 +474,7 @@ func verifyClusterNative(file string) (string, error) {
 	}
 
 	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: tlsCfg,
@@ -501,7 +508,7 @@ func verifyClusterNative(file string) (string, error) {
 	case resp.StatusCode == http.StatusForbidden:
 		return "认证通过（身份权限受限，属正常）", nil
 	case resp.StatusCode == http.StatusUnauthorized:
-		return "", fmt.Errorf("token 未被集群接受（401）：%s", statusMessage(body))
+		return "", fmt.Errorf("%w：%s", errRejected, statusMessage(body))
 	default:
 		return "", fmt.Errorf("集群返回 %d：%s", resp.StatusCode, statusMessage(body))
 	}
@@ -542,21 +549,32 @@ func statusMessage(body []byte) string {
 
 // tokenExpiry 解析 JWT 的 exp；不是 JWT 就返回 false
 func tokenExpiry(tok string) (time.Time, bool) {
+	exp, _ := tokenTimes(tok)
+	if exp == 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(exp, 0), true
+}
+
+func tokenTimes(tok string) (int64, int64) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
-		return time.Time{}, false
+		return 0, 0
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return time.Time{}, false
+		return 0, 0
 	}
 	var claims struct {
 		Exp int64 `json:"exp"`
+		Iat json.RawMessage `json:"iat"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
-		return time.Time{}, false
+		return 0, 0
 	}
-	return time.Unix(claims.Exp, 0), true
+	var iat int64
+	_ = json.Unmarshal(claims.Iat, &iat)
+	return claims.Exp, iat
 }
 
 func copyFile(src, dst string) error {

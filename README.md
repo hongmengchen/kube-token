@@ -32,6 +32,10 @@
 
 ## Harness Desk 插件
 
+新版插件启用后会随 HD 在后台检查。开启砚青后，点击临期或失效提醒可直接进入 Kube Token。当前凭据和其他配置的到期提醒分开，其他配置按最早到期时间汇总。
+
+`kube-token alerts --json` 只输出时间及固定状态码。后台读取扫描范围内的内联 JWT，在默认文件 `~/.kube/config` 中仅向当前上下文明确对应的 HTTPS 集群请求 `/version`。401 表示凭据被拒，403 不判为过期。网络故障或需要跳过证书校验时标为待核实。其他配置仅在本地检查到期时间。不会调用 kubectl、执行 exec 插件、读取外部 tokenFile、登录 Vault 或自动换新。
+
 [Harness Desk](https://github.com/hongmengchen/harness-desk) v1.2.1 及以上的 Windows x64 版支持这个可选插件。准备好 Node.js 24，在「插件 → 发现」中找到 **Kube Token** 并安装。点击侧栏的「Kube」，再点击右上角的「在终端打开」。在工具主界面按 Esc 退出。
 
 ```powershell
