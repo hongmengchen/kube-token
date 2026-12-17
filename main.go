@@ -13,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.9.4"
+var version = "0.9.5"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
@@ -41,6 +41,10 @@ func usage() {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "alerts" && os.Args[2] == "--json" {
+		printCredentialAlert()
+		return
+	}
 	if pluginInfo(os.Args[1:], os.Stdout) {
 		return
 	}

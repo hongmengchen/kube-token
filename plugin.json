@@ -3,7 +3,7 @@
   "id": "kube-token",
   "name": "Kube Token",
   "description": "管理本地 kubeconfig 凭据",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "repository": "hongmengchen/kube-token",
   "runtime": "tui",
   "engines": {
@@ -26,7 +26,8 @@
     "color": "#3475da",
     "title": "管理 Kubernetes 用户",
     "hint": "选择目标用户，核对配置文件和集群后再操作。",
-    "config": "读取 ~/.kube 下的配置。HD 不转发自定义 KUBECONFIG 环境变量。",
+    "config": "检查 ~/.kube 下的内联凭据到期时间，仅在线核实默认配置的当前上下文。不会登录 Vault、执行外部认证或换新。",
+    "credentialAlerts": { "watch": ["home/.kube/config", "home/.kube"] },
     "keys": [
       [
         "↑ ↓",

@@ -66,7 +66,9 @@ func TestInstallSkill(t *testing.T) {
 }
 
 func TestSkillInstalledDefaultMissing(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	if skillInstalled("") {
 		t.Fatal("空的 HOME 里不应报告已安装")
 	}
