@@ -475,7 +475,7 @@ func probeCluster(file string, kc *kubeConfig) (string, error) {
 
 	client := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Timeout: 15 * time.Second,
+		Timeout:       15 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: tlsCfg,
 			Proxy:           http.ProxyFromEnvironment,
@@ -566,7 +566,7 @@ func tokenTimes(tok string) (int64, int64) {
 		return 0, 0
 	}
 	var claims struct {
-		Exp int64 `json:"exp"`
+		Exp int64           `json:"exp"`
 		Iat json.RawMessage `json:"iat"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
