@@ -13,22 +13,15 @@
 [![Release](https://img.shields.io/github/v/release/hongmengchen/kube-token)](https://github.com/hongmengchen/kube-token/releases)
 [![License](https://img.shields.io/github/license/hongmengchen/kube-token)](LICENSE)
 
+![Kube Token 用户与凭据列表](docs/screenshot.png)
+
+*当前 TUI 界面使用隔离的示例配置；截图不含真实凭据。*
+
 一个终端 TUI：粘贴一个新 token，直接替换 kubeconfig 里对应 user 的旧 token。界面样式来自共享的 [tui](https://github.com/hongmengchen/tui) 主题库。
 
 给 EKS / K8s 这类需要手动更新 `users[].user.token` 的场景用。启动、选 user、粘 token、回车，剩下的备份和验证都由它做。
 
-```
-╱───╲  kube-token  v0.8.0  选择要更新的 user
-│ K │  2 个 user · 2 个文件 · 已是最新
-╲───╱  a 自动更新 [开]    Vault 免密登录，剩 6d
-│ ~/.kube/config                                                    当前 context
-│ user     arn:aws:eks:us-east-1:123456789012:cluster/example
-│ token    eyJhbGci…-llw  ·  剩 14m02s
-│ ~/.kube/prod.yaml
-│ user     dev-sa
-│ token    eyJhbGci…9pg  ·  已过期 3h
-  ↑↓ 选择  ·  enter 手动粘贴  ·  v 从 Vault 获取  ·  a 自动更新  ·  c 配置  ·  q 退出
-```
+当前界面见上方截图。
 
 ## Harness Desk 插件
 
