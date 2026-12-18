@@ -71,7 +71,7 @@ hmck upgrade kube-token
 - **自动备份**：写入前存成 `config.bak.<时间戳>`，权限 `0600`
 - **写入后校验**：从文件回读确认 token 真的变了，再请求集群 `/version` 验证认证是否生效
 - **优先官方 kubectl**：有 `kubectl` 就用它写；没有时会问你要不要**一键安装官方 kubectl**（从 `dl.k8s.io` 下载并校验 sha256），不想装再用内置方式直接改 YAML——注释、键顺序、其它字段都会保留
-- **版本与自升级**：标题栏常显当前版本；启动时检查 GitHub 最新版，有新版时按 `U` 直接下载、校验 SHA-256 并替换自身
+- **版本与自升级**：标题栏显示当前版本；独立二进制从 npm 检查更新、校验 SHA-512 后替换自身
 - **单二进制**：Go 编译，macOS / Linux / Windows（amd64 / arm64）都能直接跑，不需要 Python、Node、kubectl 之类外部命令
 - **非交互模式**：`-set-token` 给脚本用，一条命令搞定
 - **自带 agent skill**：`kube-token skill` 把用法说明装进 `~/.claude/skills`（安装时也会问一次），内容和程序版本一致，升级时自动刷新
@@ -90,17 +90,17 @@ Windows PowerShell：
 irm https://raw.githubusercontent.com/hongmengchen/kube-token/main/install.ps1 | iex
 ```
 
-支持 macOS、Linux、Windows 的 amd64 / arm64，共 6 个单文件二进制；Windows ARM64 是原生构建。安装脚本会从 release 的 `checksums.txt` 校验 SHA-256。
+支持 macOS、Linux、Windows 的 amd64 / arm64。安装脚本需要 Node.js 和 npm，使用 npm 安装并校验包。
 
-安装过程有和 `kube-token upgrade` 一样的动画：旋钮 → 下载进度条（百分比、已下载/总大小、速度）→ 校验 SHA-256 → 完成。输出被重定向（CI、日志）时自动退回逐行纯文本，也可以设 `NO_ANIMATION=1` 关掉。
+安装脚本委托 npm 管理命令入口；独立二进制仍可用 `kube-token upgrade` 更新。
 
-默认装到 `~/.local/bin`（root 下是 `/usr/local/bin`），Windows 是 `%USERPROFILE%\.local\bin`（Git Bash 里就是 `~/.local/bin`）；如果该目录不在 `PATH` 里，脚本会打印需要追加的那一行。指定目录或版本：
+默认使用 npm 的全局安装位置。指定版本和命令目录（Unix 命令目录需以 `/bin` 结尾）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/hongmengchen/kube-token/main/install.sh | sh -s -- -b /usr/local/bin -v v0.6.1
 ```
 
-也可以手动从 [Releases](../../releases) 下载对应平台的二进制放进 `PATH`，或者用 Go 自己编：
+也可以通过 `npm install -g @hongmengchen/kube-token` 安装，或者用 Go 自己编：
 
 ```bash
 go install github.com/hongmengchen/kube-token@latest
@@ -271,11 +271,11 @@ kube-token upgrade --check  # 只检查，不下载
 kube-token upgrade --force  # 版本相同也重新安装
 ```
 
-它去 GitHub Releases 查最新 tag，和当前版本比对，然后下载对应平台的二进制，先用 release 的 `checksums.txt` 校验 SHA-256，再在可执行文件同目录写临时文件、原子替换，不会留下半截文件；校验失败不会动原文件。安装目录需要提权时用 `sudo kube-token upgrade`。
+独立二进制从 npm 查询版本、下载并校验包的 SHA-512，再原子替换程序。npm 安装的命令由 npm 管理，请运行 `npm update -g @hongmengchen/kube-token`。
 
 终端里运行会有一个升级动画：检查版本 → 下载进度条（大小、百分比、速度）→ 替换文件 → 完成。`--check`、管道、CI 这类非终端场景自动退回逐行纯文本，不会往日志里塞控制字符。
 
-TUI 标题栏始终显示当前版本（如 `kube-token v0.6.1`），启动时会顺手查最新版。有新版本时状态行显示 `最新 0.6.2，按 U 升级`，按 `U` 就在界面里下载、校验并替换自身，完成后提示重开生效。
+TUI 标题栏显示当前版本和更新提示。独立二进制可按 `U` 更新；npm 安装的命令会提示使用 `npm update -g`。
 
 > 从 `v0.1.0` 升上来是第一次：那个版本还没有 `upgrade` 子命令，需要先用安装脚本重装一次，之后就能用 `kube-token upgrade` 了。
 
@@ -295,7 +295,7 @@ TUI 标题栏始终显示当前版本（如 `kube-token v0.6.1`），启动时�
 - 界面上只显示掩码（头 8 位 + 尾 4 位）
 - 文件写入优先交给 `kubectl`；没有它就原地改 YAML 节点（保留注释和其它字段），原文件完整备份在旁边的 `.bak.<时间戳>`
 - 备份文件权限 `0600`
-- 发布二进制带 `checksums.txt`，安装脚本、`kube-token upgrade` 和 hmck 都会校验 SHA-256
+- npm 包和自更新使用 SHA-512 校验，校验失败不会覆盖原文件
 - Vault 的公司内部地址、挂载点、角色、用户只写在本地配置里（`0600`），不进入程序、不进入仓库；仓库 `.gitignore` 也屏蔽了 `config.yaml`
 - 登录过的 Vault client token 存在本机 `session.json`（`0600`，和 kubeconfig 里的 token 同等敏感）；不想要就 `kube-token logout`，或在自动更新里关掉不代表清除登录
 
@@ -315,7 +315,7 @@ kube-token skill -dir /path/to/skills   # 换个根目录
 
 - 内容与编译该版本时锁定的 skill 配套（`go:embed`）；运行发布的二进制不需要联网拉取 skill
 - 运行 `kube-token upgrade` 后，如果之前装过 skill，会自动用新版本刷新一次
-- 安装脚本装完会问一句「要不要装 skill」，答 `n` 跳过；`NO_PROMPT=1` 可以完全不问
+- npm 安装后可按需运行 `kube-token skill` 安装说明
 
 ## 开发
 
@@ -336,7 +336,7 @@ go test ./...
 go build -o kube-token .
 ```
 
-push / PR 会跑 CI；打 tag 会触发 GitHub Actions 跑测试、构建六个平台的二进制、生成 `checksums.txt` 并发布到 Releases。
+push / PR 会跑 CI；打 tag 会构建六个平台程序供 npm 发布，并在 GitHub Release 保留 HD 插件 ZIP。
 
 ## 参与
 

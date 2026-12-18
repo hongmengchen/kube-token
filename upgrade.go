@@ -27,9 +27,10 @@ type releaseAsset struct {
 }
 
 type releaseInfo struct {
-	TagName string         `json:"tag_name"`
-	HTMLURL string         `json:"html_url"`
-	Assets  []releaseAsset `json:"assets"`
+	TagName      string         `json:"tag_name"`
+	HTMLURL      string         `json:"html_url"`
+	Assets       []releaseAsset `json:"assets"`
+	NpmIntegrity string         `json:"-"`
 }
 
 // runUpgrade 实现 `kube-token upgrade`
@@ -38,6 +39,10 @@ func runUpgrade(args []string) int {
 	check := fs.Bool("check", false, "只检查是否有新版本，不下载")
 	force := fs.Bool("force", false, "版本相同也重新安装")
 	if err := fs.Parse(args); err != nil {
+		return 1
+	}
+	if !*check && os.Getenv("HMCK_NPM_MANAGED_TOOL") == "kube-token" {
+		fmt.Fprintln(os.Stderr, "此工具由 npm 管理，请运行 npm update -g @hongmengchen/kube-token")
 		return 1
 	}
 
@@ -102,10 +107,7 @@ func runUpgradePlain(force, check bool) int {
 
 // fetchLatestRelease 先走 releases/latest 的跳转（不吃 API 限流），失败再回落到 API
 func fetchLatestRelease() (*releaseInfo, error) {
-	if rel, err := fetchLatestViaRedirect(); err == nil {
-		return rel, nil
-	}
-	return fetchLatestViaAPI()
+	return fetchNpmRelease()
 }
 
 func fetchLatestViaRedirect() (*releaseInfo, error) {
@@ -197,6 +199,9 @@ func releaseAssetURL(rel *releaseInfo) (string, error) {
 
 // releaseChecksum 从 release 的 checksums.txt 里找出当前平台二进制的 SHA-256
 func releaseChecksum(rel *releaseInfo) (string, error) {
+	if rel.NpmIntegrity != "" {
+		return rel.NpmIntegrity, nil
+	}
 	var url string
 	for _, a := range rel.Assets {
 		if a.Name == "checksums.txt" {
@@ -277,6 +282,9 @@ func currentExecutable() (string, error) {
 
 // applyRelease 校验并安装 release 里当前平台的二进制，顺带刷新已装的 agent skill
 func applyRelease(rel *releaseInfo) (string, error) {
+	if os.Getenv("HMCK_NPM_MANAGED_TOOL") == "kube-token" {
+		return "", fmt.Errorf("此工具由 npm 管理，请运行 npm update -g @hongmengchen/kube-token")
+	}
 	url, err := releaseAssetURL(rel)
 	if err != nil {
 		return "", err
@@ -311,6 +319,9 @@ func assetName(goos, goarch string) string {
 
 // downloadVerified 下载到 dir 下的临时文件，校验 SHA-256 后才返回
 func downloadVerified(url, want, dir string, onProgress func(done, total int64)) (string, error) {
+	if strings.HasPrefix(want, "sha512-") {
+		return downloadNpmBinary(url, want, dir, onProgress)
+	}
 	tmp, err := downloadBinary(url, dir, onProgress)
 	if err != nil {
 		return "", err
