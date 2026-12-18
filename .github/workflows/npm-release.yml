@@ -18,7 +18,7 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main' && github.repository_owner == 'hongmengchen'
     runs-on: ubuntu-latest
-    permissions: {contents: read}
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {fetch-depth: 0, persist-credentials: false}
@@ -37,8 +37,8 @@ jobs:
           git merge-base --is-ancestor "refs/tags/v$VERSION" HEAD
           test "$(gh release view "v$VERSION" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
           mkdir -p release npm-out
-          gh release download "v$VERSION" --dir release --pattern 'checksums.txt' --pattern "${command}_*"
-          node npm-dist/pack.cjs "$repo" "$command" "$VERSION" release npm-out
+          input=$(sh npm-dist/fetch-input.sh "$VERSION" "$command" release)
+          node npm-dist/pack.cjs "$repo" "$command" "$VERSION" "$input" npm-out
           npm install --global --prefix "$RUNNER_TEMP/ht-test" --ignore-scripts --no-audit --no-fund ./npm-out/*.tgz
           "$RUNNER_TEMP/ht-test/bin/$command" version | grep -F "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
