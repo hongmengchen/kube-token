@@ -2,6 +2,10 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.6] - 2026-12-18
+
+- 新增 npm 分发渠道，保留原有二进制和 HD 插件发布。
+
 ## [0.9.5] - 2026-12-17
 
 - 分开提醒 Kubernetes 当前凭据与其他配置的到期情况。点击砚青提醒可打开对应终端。详见[版本说明](releases/v0.9.5.md)。
