@@ -39,7 +39,7 @@ jobs:
           mkdir -p release npm-out
           gh release download "v$VERSION" --dir release --pattern 'checksums.txt' --pattern "${command}_*"
           node npm-dist/pack.cjs "$repo" "$command" "$VERSION" release npm-out
-          npm install --global --prefix "$RUNNER_TEMP/ht-test" --ignore-scripts --no-audit --no-fund npm-out/*.tgz
+          npm install --global --prefix "$RUNNER_TEMP/ht-test" --ignore-scripts --no-audit --no-fund ./npm-out/*.tgz
           "$RUNNER_TEMP/ht-test/bin/$command" version | grep -F "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: {name: npm-package, path: npm-out/*.tgz, if-no-files-found: error}
@@ -81,7 +81,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
-          node npm-dist/publish.cjs npm-out/*.tgz "$VERSION" "${GITHUB_REPOSITORY#*/}"
+          node npm-dist/publish.cjs ./npm-out/*.tgz "$VERSION" "${GITHUB_REPOSITORY#*/}"
   registry-readback:
     needs: publish
     runs-on: ubuntu-latest
