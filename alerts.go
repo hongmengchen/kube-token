@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -77,6 +78,13 @@ func kubeAlert(paths []string, primary string) (result credentialAlert) {
 // Only probe a single unambiguous user/cluster pair. Never run exec plugins,
 // resolve tokenFile paths, guess a context, skip TLS verification or contact Vault.
 func checkCurrent(file string, kc *kubeConfig) (string, hdStatus) {
+	// Background checks have a shorter budget than interactive write verification.
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return checkCurrentContext(ctx, file, kc)
+}
+
+func checkCurrentContext(ctx context.Context, file string, kc *kubeConfig) (string, hdStatus) {
 	if kc.CurrentContext == "" {
 		return "", hdUnknown
 	}
@@ -130,7 +138,7 @@ func checkCurrent(file string, kc *kubeConfig) (string, hdStatus) {
 	if hasExp && !exp.After(time.Now()) {
 		return "", hdInvalid
 	}
-	_, err := probeCluster(file, kc, user, cluster, token, server)
+	_, err := probeCluster(ctx, file, kc, user, cluster, token, server)
 	switch {
 	case errors.Is(err, errRejected):
 		return "invalid", hdInvalid

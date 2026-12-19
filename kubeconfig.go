@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -391,7 +392,7 @@ func verifyEntry(selected Entry, expected string) (string, error) {
 	}
 	for _, c := range kc.Contexts {
 		if c.Context.User == selected.User && c.Context.Cluster == selected.Cluster {
-			msg, err := probeCluster(file, &kc, selected.User, selected.Cluster, expected, selected.Server)
+			msg, err := probeCluster(context.Background(), file, &kc, selected.User, selected.Cluster, expected, selected.Server)
 			if errors.Is(err, errRestricted) {
 				return "集群访问权限受限（403）", nil
 			}
@@ -404,7 +405,7 @@ func verifyEntry(selected Entry, expected string) (string, error) {
 var errRejected = errors.New("token 未被集群接受（401）")
 var errRestricted = errors.New("集群访问权限受限（403）")
 
-func probeCluster(file string, kc *kubeConfig, userName, clusterName, expected, expectedServer string) (string, error) {
+func probeCluster(ctx context.Context, file string, kc *kubeConfig, userName, clusterName, expected, expectedServer string) (string, error) {
 	var token string
 	users := 0
 	for _, u := range kc.Users {
@@ -467,7 +468,9 @@ func probeCluster(file string, kc *kubeConfig, userName, clusterName, expected, 
 			Proxy:           http.ProxyFromEnvironment,
 		},
 	}
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(server, "/")+"/version", nil)
+	// This transport owns a per-cluster CA pool and cannot be reused by later probes.
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(server, "/")+"/version", nil)
 	if err != nil {
 		return "", err
 	}
@@ -479,7 +482,11 @@ func probeCluster(file string, kc *kubeConfig, userName, clusterName, expected, 
 		return "", errors.New(firstLine(err.Error()))
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	const maxBody = 1 << 20
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if resp.StatusCode == http.StatusOK && (readErr != nil || len(body) > maxBody) {
+		return "", errors.New("集群版本响应不完整或过大")
+	}
 
 	switch {
 	case resp.StatusCode == http.StatusOK:
