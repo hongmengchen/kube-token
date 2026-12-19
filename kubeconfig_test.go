@@ -244,6 +244,15 @@ func TestApplyTokenNativeAddsToken(t *testing.T) {
 	}
 }
 
+func verifyFixtureEntry(t *testing.T, path string) (string, error) {
+	t.Helper()
+	entries, err := loadEntries(path)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(err)
+	}
+	return verifyEntry(entries[0], entries[0].Token)
+}
+
 func TestVerifyClusterNative(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
@@ -283,7 +292,7 @@ users:
 		return path
 	}
 
-	got, err := verifyCluster(write("good-token"))
+	got, err := verifyFixtureEntry(t, write("good-token"))
 	if err != nil {
 		t.Fatalf("正常 token 验证失败: %v", err)
 	}
@@ -291,7 +300,7 @@ users:
 		t.Fatalf("验证结果 = %q", got)
 	}
 
-	if _, err := verifyCluster(write("bad-token")); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := verifyFixtureEntry(t, write("bad-token")); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("错误 token 应该报 401，实际: %v", err)
 	}
 }
@@ -328,7 +337,7 @@ users:
 		t.Fatal(err)
 	}
 
-	got, err := verifyCluster(path)
+	got, err := verifyFixtureEntry(t, path)
 	if err != nil {
 		t.Fatalf("403 应视为认证通过: %v", err)
 	}

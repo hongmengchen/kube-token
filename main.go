@@ -19,6 +19,7 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
 
 用法:
+  kube-token --hd-check-v2      只读检查，输出 HD 2 脱敏 JSON
   kube-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   kube-token                        打开 TUI
   kube-token list                   列出扫描到的 user（同 -list）
@@ -41,6 +42,12 @@ func usage() {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--hd-check-v2" {
+		if err := writeHDCheck(os.Stdout, hdCheck()); err != nil {
+			os.Exit(2)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "alerts" && os.Args[2] == "--json" {
 		printCredentialAlert()
 		return
@@ -171,7 +178,7 @@ func runSet(token, user, file string, entries []Entry, noVerify, wantKubectl boo
 	if noVerify {
 		return 0
 	}
-	detail, err := verifyClusterWith(match.File, kubectlPath)
+	detail, err := verifyEntry(match, token)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "验证失败: %v\n如需回滚: cp %s %s\n", err, backup, match.File)
 		return 2
@@ -301,7 +308,7 @@ func runRefresh(args []string) int {
 	}
 	fmt.Printf("已更新 %s / %s\n备份: %s\n", shortenHome(e.File), e.User, shortenHome(backup))
 
-	verify, verr := verifyClusterWith(e.File, kubectlPath)
+	verify, verr := verifyEntry(e, tok)
 	if verr != nil {
 		fmt.Fprintf(os.Stderr, "验证失败: %v\n如需回滚: cp %s %s\n", verr, backup, e.File)
 		return 2

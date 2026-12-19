@@ -13,7 +13,7 @@ func applyCmd(e Entry, token, kubectlPath string) tea.Cmd {
 		if err != nil {
 			return applyDoneMsg{backup: backup, applied: backup != "", err: err}
 		}
-		verify, verr := verifyClusterWith(e.File, kubectlPath)
+		verify, verr := verifyEntry(e, token)
 		if verr != nil {
 			return applyDoneMsg{backup: backup, applied: true, err: verr}
 		}

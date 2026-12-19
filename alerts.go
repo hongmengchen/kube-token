@@ -66,7 +66,7 @@ func kubeAlert(paths []string, primary string) (result credentialAlert) {
 		}
 		// Other files discovered by glob may not be trusted for network use.
 		if file == primary {
-			if issue := checkCurrent(file, &kc); issue != "" {
+			if issue, _ := checkCurrent(file, &kc); issue != "" {
 				result.Problem = issue
 			}
 		}
@@ -76,9 +76,9 @@ func kubeAlert(paths []string, primary string) (result credentialAlert) {
 
 // Only probe a single unambiguous user/cluster pair. Never run exec plugins,
 // resolve tokenFile paths, guess a context, skip TLS verification or contact Vault.
-func checkCurrent(file string, kc *kubeConfig) string {
+func checkCurrent(file string, kc *kubeConfig) (string, hdStatus) {
 	if kc.CurrentContext == "" {
-		return ""
+		return "", hdUnknown
 	}
 	var user, cluster string
 	for _, c := range kc.Contexts {
@@ -86,12 +86,12 @@ func checkCurrent(file string, kc *kubeConfig) string {
 			continue
 		}
 		if user != "" || c.Context.User == "" || c.Context.Cluster == "" {
-			return "unreadable"
+			return "unreadable", hdUnknown
 		}
 		user, cluster = c.Context.User, c.Context.Cluster
 	}
 	if user == "" {
-		return "unreadable"
+		return "unreadable", hdUnknown
 	}
 	var token string
 	for _, u := range kc.Users {
@@ -99,42 +99,64 @@ func checkCurrent(file string, kc *kubeConfig) string {
 			continue
 		}
 		if token != "" {
-			return "unreadable"
+			return "unreadable", hdUnknown
 		}
 		if len(u.User.Exec) > 0 || u.User.Token == "" || u.User.TokenFile != "" {
-			return ""
+			return "", hdUnknown
 		}
 		token = u.User.Token
 	}
 	if token == "" {
-		return ""
+		return "", hdUnknown
 	}
-	if exp, ok := tokenExpiry(token); ok && !exp.After(time.Now()) {
-		return ""
-	}
-	found := false
+	var server string
 	for _, c := range kc.Clusters {
 		if c.Name != cluster {
 			continue
 		}
-		if found {
-			return "unreadable"
+		if server != "" {
+			return "unreadable", hdUnknown
 		}
-		found = true
+		server = c.Cluster.Server
 		u, err := url.Parse(c.Cluster.Server)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.Cluster.InsecureSkipTLSVerify {
-			return "offline"
+			return "offline", hdUnknown
 		}
 	}
-	if !found {
-		return "unreadable"
+	if server == "" {
+		return "unreadable", hdUnknown
 	}
-	_, err := probeCluster(file, kc)
-	if errors.Is(err, errRejected) {
-		return "invalid"
+	exp, hasExp := tokenExpiry(token)
+	if hasExp && !exp.After(time.Now()) {
+		return "", hdInvalid
 	}
+	_, err := probeCluster(file, kc, user, cluster, token, server)
+	switch {
+	case errors.Is(err, errRejected):
+		return "invalid", hdInvalid
+	case errors.Is(err, errRestricted):
+		return "", hdUnknown
+	case err != nil:
+		return "offline", hdUnknown
+	case hasExp && time.Until(exp) <= autoRefreshWindow:
+		return "", hdExpiring
+	default:
+		return "", hdOK
+	}
+}
+
+// One status belongs to one identity. Secondary files cannot override it.
+func hdCheck() hdStatus {
+	home, err := os.UserHomeDir()
 	if err != nil {
-		return "offline"
+		return hdUnknown
 	}
-	return ""
+	path := filepath.Join(home, ".kube", "config")
+	data, err := os.ReadFile(path)
+	var kc kubeConfig
+	if err != nil || yaml.Unmarshal(data, &kc) != nil {
+		return hdUnknown
+	}
+	_, status := checkCurrent(path, &kc)
+	return status
 }

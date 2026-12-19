@@ -23,6 +23,12 @@
 
 当前界面见上方截图。
 
+## Harness Desk 2 原生入口
+
+`v2/plugin.json` 声明 Windows x64 的 CLI 和 TUI，均使用包根目录的 `kube-token.exe`。后台直接调用 `kube-token --hd-check-v2`，无需交互。成功输出时退出码为 0，标准输出只有一个 JSON 对象，例如 `{"protocol":2,"status":"ok","message":"凭据检查通过"}`。状态以 `status` 为准，`message` 为固定文案。旧版 `plugin.json`、`--plugin-manifest` 和独立构建保留。
+
+只汇报 `~/.kube/config` 当前上下文的内联凭据。JWT 已到期或集群返回 401 时报告 `invalid`。探测成功且剩余时间不超过 10 分钟时报告 `expiring`。缺少明确目标、需要外部认证、403、网络错误或证书配置不安全均返回 `unknown`。不会因其他用户已过期而把当前用户标为失效。`/version` 反映该次请求的结果，无法证明所有资源都可访问。
+
 ## Harness Desk 插件
 
 新版插件启用后会随 HD 在后台检查。开启砚青后，点击临期或失效提醒可直接进入 Kube Token。当前凭据和其他配置的到期提醒分开，其他配置按最早到期时间汇总。
@@ -279,7 +285,7 @@ TUI 标题栏显示当前版本和更新提示。独立二进制可按 `U` 更�
    - 有 `kubectl`：`kubectl config set-credentials <user> --token=<new>`（结果更稳，和命令行行为一致）
    - 没有 `kubectl`：先问要不要一键安装官方 kubectl；选择不装（或装失败）就由程序直接改 YAML 节点
 3. 重新解析文件，确认 token 确实写进去了（不一致就报错）
-4. 用该 user 的 token 请求集群 `/version`（有 `kubectl` 时走 `kubectl get --raw /version`）：能拿到版本号就是通了；返回 `Forbidden` 也算认证成功（只是身份权限受限）
+4. CLI、TUI 和 Vault 刷新写入后统一通过内置 HTTP 客户端验证。回读本次选中的用户、集群和新 token，请求对应集群的 `/version`，不切换或借用 `current-context`。目标不唯一、关联变化或回读值不一致时停止验证。403 仍按权限受限提示
 5. 结果页会标明这次用的是「官方 kubectl」还是「内置方式」，验证失败时保留备份并给出回滚命令
 
 ## 安全说明
