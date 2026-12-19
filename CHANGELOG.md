@@ -2,6 +2,11 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/kube-token/releases)。
 
+## [0.9.8] - 2026-12-19
+
+- 统一终端入口和到期提醒状态，拆分刷新、键盘操作与结果展示逻辑。
+- 与 npm Token 共用下载校验模块，核验 npm 包完整性及平台程序。
+
 ## [0.9.7] - 2026-12-18
 
 - 通过 npm 分发多平台程序和自更新，GitHub Release 保留 Harness Desk 插件包。
