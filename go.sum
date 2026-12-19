@@ -26,6 +26,8 @@ github.com/clipperhouse/uax29/v2 v2.5.0 h1:x7T0T4eTHDONxFJsL94uKNKPHrclyFI0lm7+w
 github.com/clipperhouse/uax29/v2 v2.5.0/go.mod h1:Wn1g7MK6OoeDT0vL+Q0SQLDz/KpfsVRgg6W7ihQeh4g=
 github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f h1:Y/CXytFA4m6baUTXGLOoWe4PQhGxaX0KpnayAqC48p4=
 github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f/go.mod h1:vw97MGsxSvLiUE2X8qFplwetxpGLQrlU1Q9AUEIzCaM=
+github.com/hongmengchen/harness-core v0.0.0-20261219103430-e57158b34254 h1:3ttY+gtjijwKRZX/rQrbbwY+ReYWBiQBuBLe6s/avsw=
+github.com/hongmengchen/harness-core v0.0.0-20261219103430-e57158b34254/go.mod h1:mWy5pI1HqdlpHFfN276SpE0bjhCx2X1ldsOnwglgn4M=
 github.com/hongmengchen/tui v0.1.0 h1:nYOBeuAQ2Hzuqc3/F5QFvWZbvDHyK3/REZeTqADNOV4=
 github.com/hongmengchen/tui v0.1.0/go.mod h1:HfXROsrsNdnJ+BJmt8lIsmYNDgZ2sbMx6Y8f2vKsYKE=
 github.com/lucasb-eyer/go-colorful v1.3.0 h1:2/yBRLdWBZKrf7gB40FoiKfAWYQ0lqNcbuQwVHXptag=

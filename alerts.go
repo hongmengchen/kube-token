@@ -9,15 +9,12 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/hongmengchen/harness-core/terminal"
 )
 
 // Report only timing and a fixed status code. No paths, identities, tokens or server messages.
-type credentialAlert struct {
-	ExpiresAt int64            `json:"expiresAt,omitempty"`
-	IssuedAt  int64            `json:"issuedAt,omitempty"`
-	Problem   string           `json:"problem,omitempty"`
-	Other     *credentialAlert `json:"other,omitempty"`
-}
+type credentialAlert = terminal.CredentialAlert
 
 func printCredentialAlert() {
 	home, err := os.UserHomeDir()
