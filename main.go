@@ -38,6 +38,9 @@ func usage() {
 }
 
 func main() {
+	if handleV2(os.Args[1:], os.Stdout) {
+		return
+	}
 	// 子命令
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
