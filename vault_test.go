@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	tea "github.com/charmbracelet/bubbletea"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -150,6 +151,7 @@ func TestTokenFromVaultResponse(t *testing.T) {
 }
 
 func TestVaultConfigRoundTrip(t *testing.T) {
+	isolateVaultConfig(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -211,4 +213,19 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// Use the interactive commands, stopping before the kubeconfig confirmation.
+func vaultFetchToken(cfg *vaultConfig, password string) (string, error) {
+	m := model{cfg: cfg}
+	login := m.startVaultRequest(password)().(tea.BatchMsg)[1]
+	defer m.endVaultRequest()
+	result := login().(vaultDoneMsg)
+	for {
+		next := m.vaultResult(result)
+		if next == nil {
+			return result.token, result.err
+		}
+		result = next().(vaultDoneMsg)
+	}
 }

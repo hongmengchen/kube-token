@@ -1,0 +1,108 @@
+name: npm distribution
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing stable GitHub Release version without v
+        required: true
+        type: string
+      mode:
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+permissions: {}
+concurrency:
+  group: npm-release-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository_owner == 'hongmengchen'
+    runs-on: ubuntu-latest
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: {node-version: 24}
+      - name: Verify release and prepare npm tarball
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="${GITHUB_REPOSITORY#*/}"
+          command="$repo"; [ "$repo" != harness-terminal ] || command=hmck
+          git merge-base --is-ancestor "refs/tags/v$VERSION" HEAD
+          test "$(gh release view "v$VERSION" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          mkdir -p release npm-out
+          input=$(sh npm-dist/fetch-input.sh "$VERSION" "$command" release)
+          node npm-dist/pack.cjs "$repo" "$command" "$VERSION" "$input" npm-out
+          npm install --global --prefix "$RUNNER_TEMP/ht-test" --ignore-scripts --no-audit --no-fund ./npm-out/*.tgz
+          "$RUNNER_TEMP/ht-test/bin/$command" version | grep -F "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: npm-package, path: npm-out/*.tgz, if-no-files-found: error}
+  windows-smoke:
+    needs: prepare
+    runs-on: windows-latest
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: {node-version: 24}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: npm-package, path: npm-out}
+      - name: Install into a temporary prefix and run the command
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: pwsh
+        run: |
+          $package = (Get-ChildItem npm-out/*.tgz).FullName
+          npm install --global --prefix "$env:RUNNER_TEMP/ht-test" --ignore-scripts --no-audit --no-fund $package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $command = $env:GITHUB_REPOSITORY.Split('/')[1]
+          if ($command -eq 'harness-terminal') { $command = 'hmck' }
+          $result = & "$env:RUNNER_TEMP/ht-test/$command.cmd" version
+          if ($LASTEXITCODE -ne 0 -or !($result -match [regex]::Escape($env:VERSION))) { throw 'Command version check failed' }
+  publish:
+    if: inputs.mode == 'publish'
+    needs: [prepare, windows-smoke]
+    runs-on: ubuntu-latest
+    permissions: {contents: read, id-token: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: {node-version: 24}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: npm-package, path: npm-out}
+      - name: Publish via npm Trusted Publishing
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+          node npm-dist/publish.cjs ./npm-out/*.tgz "$VERSION" "${GITHUB_REPOSITORY#*/}"
+  registry-readback:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: {node-version: 24}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: npm-package, path: npm-out}
+      - name: Verify published integrity and latest
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          file=$(find npm-out -name '*.tgz' -print -quit)
+          expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          name="@hongmengchen/${GITHUB_REPOSITORY#*/}"
+          for i in $(seq 1 30); do
+            actual=$(npm view "$name@$VERSION" dist.integrity --registry=https://registry.npmjs.org/ 2>/dev/null || true)
+            latest=$(npm view "$name" dist-tags.latest --registry=https://registry.npmjs.org/ 2>/dev/null || true)
+            if [ "$actual" = "$expected" ] && [ "$latest" = "$VERSION" ]; then exit 0; fi
+            sleep 10
+          done
+          echo 'Registry verification did not converge' >&2; exit 1

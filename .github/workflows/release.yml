@@ -3,27 +3,38 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Require a version tag
+        run: '[[ "$GITHUB_REF" == refs/tags/v* ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.24.x"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22.20.0"
+          node-version: "24"
       - name: Restore embedded skill
         run: npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
+      - name: Check plugin version and embedded manifest
+        run: |
+          test "v$(jq -r .version plugin.json)" = "$GITHUB_REF_NAME"
+          go run . --plugin-manifest | cmp - plugin.json
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./...
+      - run: sh tests/npm-source.sh
+      - run: python3 scripts/test-verify-release.py
 
   build:
     needs: test
@@ -39,13 +50,15 @@ jobs:
           - { goos: windows, goarch: amd64 }
           - { goos: windows, goarch: arm64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.24.x"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22.20.0"
+          node-version: "24"
       - name: Restore embedded skill
         run: npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
       - name: build
@@ -59,26 +72,58 @@ jobs:
           go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" \
             -o "dist/kube-token_${GOOS}_${GOARCH}${ext}" .
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - name: Fetch the pinned Harness Desk adapter
+        if: matrix.goos == 'windows' && matrix.goarch == 'amd64'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: hongmengchen/harness-desk
+          ref: d697d5de715a4b3416fb8a3b6f03a0e058ec1b20
+          sparse-checkout: sdk/terminal-package
+          persist-credentials: false
+          path: .desk-sdk
+      - name: Package the same Windows executable for Harness Desk
+        if: matrix.goos == 'windows' && matrix.goarch == 'amd64'
+        run: python3 .desk-sdk/sdk/terminal-package/pack.py . dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kube-token_${{ matrix.goos }}_${{ matrix.goarch }}
           path: dist/*
           if-no-files-found: error
 
   release:
+    permissions:
+      contents: write
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
       - name: checksums
         working-directory: dist
         run: |
+          test -s "kube-token-plugin.zip"
           sha256sum * > checksums.txt
           cat checksums.txt
-      - uses: softprops/action-gh-release@v2
+          sha256sum --check checksums.txt
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          files: dist/*
-          generate_release_notes: true
+          persist-credentials: false
+          sparse-checkout: |
+            releases
+            scripts
+          path: notes
+      - name: Verify npm binaries and HD plugin
+        run: python3 notes/scripts/verify-release.py dist notes/plugin.json "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-input
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish verified tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "dist/${GITHUB_REPOSITORY#*/}-plugin.zip" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "notes/releases/$GITHUB_REF_NAME.md"

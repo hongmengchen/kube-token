@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "id": "kube-token",
+  "name": "Kube Token",
+  "description": "管理本地 kubeconfig 凭据",
+  "version": "0.9.8",
+  "repository": "hongmengchen/kube-token",
+  "runtime": "tui",
+  "engines": {
+    "harnessTerminal": 1
+  },
+  "contributes": {
+    "launch": "foreground",
+    "skill": true
+  },
+  "platforms": [
+    "darwin/amd64",
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64",
+    "windows/amd64",
+    "windows/arm64"
+  ],
+  "desk": {
+    "label": "Kube",
+    "color": "#3475da",
+    "title": "管理 Kubernetes 用户",
+    "hint": "选择目标用户，核对配置文件和集群后再操作。",
+    "config": "检查 ~/.kube 下的内联凭据到期时间，仅在线核实默认配置的当前上下文。不会登录 Vault、执行外部认证或换新。",
+    "credentialAlerts": { "watch": ["home/.kube/config", "home/.kube"] },
+    "keys": [
+      [
+        "↑ ↓",
+        "选择用户"
+      ],
+      [
+        "Enter",
+        "手动更新"
+      ],
+      [
+        "V",
+        "从 Vault 获取，等待时按 Esc 取消"
+      ],
+      [
+        "R",
+        "重新扫描配置"
+      ],
+      [
+        "Q",
+        "退出工具"
+      ]
+    ],
+    "icon": "docs/logo.svg"
+  }
+}

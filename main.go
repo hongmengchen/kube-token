@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,15 +13,18 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.8.1"
+var version = "2.0.0-beta.4"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
 
 用法:
+  kube-token --hd-check-v2      只读检查，输出 HD 2 脱敏 JSON
+  kube-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   kube-token                        打开 TUI
   kube-token list                   列出扫描到的 user（同 -list）
   kube-token refresh [--force]      免密从 Vault 换 token（到期前；可放 cron/launchd）
+  kube-token doctor                 检查 Vault 连接，不登录或写入凭据
   kube-token logout                 忘掉本机保存的 Vault 登录
   kube-token skill                  把 agent skill 装到 ~/.claude/skills（旧版本会覆盖）
   kube-token upgrade [--check]      更新到最新版本
@@ -38,9 +42,20 @@ func usage() {
 }
 
 func main() {
-	if handleV2(os.Args[1:], os.Stdout) {
+	if len(os.Args) == 2 && os.Args[1] == "--hd-check-v2" {
+		if err := writeHDCheck(os.Stdout, hdCheck()); err != nil {
+			os.Exit(2)
+		}
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "alerts" && os.Args[2] == "--json" {
+		printCredentialAlert()
+		return
+	}
+	if pluginInfo(os.Args[1:], os.Stdout) {
+		return
+	}
+
 	// 子命令
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -55,6 +70,8 @@ func main() {
 			return
 		case "refresh":
 			os.Exit(runRefresh(os.Args[2:]))
+		case "doctor":
+			os.Exit(runDoctor())
 		case "logout":
 			os.Exit(runLogout())
 		case "skill":
@@ -161,7 +178,7 @@ func runSet(token, user, file string, entries []Entry, noVerify, wantKubectl boo
 	if noVerify {
 		return 0
 	}
-	detail, err := verifyClusterWith(match.File, kubectlPath)
+	detail, err := verifyEntry(match, token)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "验证失败: %v\n如需回滚: cp %s %s\n", err, backup, match.File)
 		return 2
@@ -274,7 +291,7 @@ func runRefresh(args []string) int {
 		return 0
 	}
 
-	tok, err := vaultFetchTokenAuto(cfg)
+	tok, err := vaultFetchTokenAuto(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "错误: "+err.Error())
 		if errors.Is(err, errNoVaultSession) {
@@ -291,7 +308,7 @@ func runRefresh(args []string) int {
 	}
 	fmt.Printf("已更新 %s / %s\n备份: %s\n", shortenHome(e.File), e.User, shortenHome(backup))
 
-	verify, verr := verifyClusterWith(e.File, kubectlPath)
+	verify, verr := verifyEntry(e, tok)
 	if verr != nil {
 		fmt.Fprintf(os.Stderr, "验证失败: %v\n如需回滚: cp %s %s\n", verr, backup, e.File)
 		return 2

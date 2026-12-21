@@ -19,5 +19,5 @@ https://github.com/hongmengchen/kube-token/security/advisories/new
 - token 只在内存和本机 kubeconfig 里；不向第三方上报，不写日志
 - 写入前备份，备份和配置文件权限 `0600`；界面只显示掩码
 - Vault 地址、认证路径、角色、用户名只存在本机 `0600` 配置里，不进入仓库和二进制
-- 从 `v0.6.1` 起，release 附带 `checksums.txt`；安装脚本、`kube-token upgrade` 和 hmck 安装/升级都会校验 SHA-256
-- 更新检查只访问 GitHub Releases；没有遥测
+- npm 安装及自更新校验 npm 包的 SHA-512，校验失败不会替换程序
+- 更新检查访问 npm registry；没有遥测

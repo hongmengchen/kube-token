@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -195,6 +196,23 @@ func applyToken(e Entry, token string) (string, error) {
 
 // applyTokenWith kubectlPath 为空表示用内置方式改 YAML
 func applyTokenWith(e Entry, token, kubectlPath string) (backup string, err error) {
+	entries, err := loadEntries(e.File)
+	if err != nil {
+		return "", err
+	}
+	found := false
+	for _, x := range entries {
+		if x.User != e.User {
+			continue
+		}
+		if found || e.User == "" || e.Cluster != x.Cluster || e.Server != x.Server || e.Token != x.Token {
+			return "", errors.New("所选用户不唯一或配置已变化，请重新扫描")
+		}
+		found = true
+	}
+	if !found {
+		return "", errors.New("所选用户不存在，请重新扫描")
+	}
 	backup = fmt.Sprintf("%s.bak.%s", e.File, time.Now().Format("20060102-150405"))
 	if err := copyFile(e.File, backup); err != nil {
 		return "", fmt.Errorf("备份失败: %w", err)
@@ -215,7 +233,7 @@ func applyTokenWith(e Entry, token, kubectlPath string) (backup string, err erro
 		return "", err
 	}
 
-	entries, err := loadEntries(e.File)
+	entries, err = loadEntries(e.File)
 	if err != nil {
 		return backup, fmt.Errorf("写入后回读失败: %w", err)
 	}
@@ -356,42 +374,10 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// verifyCluster 用 /version 探测认证是否生效（任何已认证身份都放行）
-func verifyCluster(file string) (string, error) {
-	kp, _ := findKubectl()
-	return verifyClusterWith(file, kp)
-}
-
-// verifyClusterWith kubectlPath 为空时直接请求集群 API
-func verifyClusterWith(file, kubectlPath string) (string, error) {
-	if kubectlPath == "" {
-		return verifyClusterNative(file)
-	}
-	cmd := exec.Command(kubectlPath, "--kubeconfig", file, "get", "--raw", "/version", "--request-timeout=15s")
-	out, err := cmd.CombinedOutput()
-	text := strings.TrimSpace(string(out))
-	if err != nil {
-		if strings.Contains(text, "Forbidden") {
-			return "认证通过（身份权限受限，属正常）", nil
-		}
-		msg := firstLine(text)
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", errors.New(msg)
-	}
-	var v struct {
-		Major string `json:"major"`
-		Minor string `json:"minor"`
-	}
-	if json.Unmarshal(out, &v) == nil && v.Major != "" {
-		return fmt.Sprintf("认证通过 · 集群 %s.%s", v.Major, strings.TrimRight(v.Minor, "+")), nil
-	}
-	return "认证通过", nil
-}
-
-// verifyClusterNative 不依赖 kubectl：用 current-context 的 token 直接请求 /version
-func verifyClusterNative(file string) (string, error) {
+// Both writers verify the exact inline token from the same parsed snapshot.
+// Letting kubectl resolve credentials again can select the current user or an exec plugin.
+func verifyEntry(selected Entry, expected string) (string, error) {
+	file := selected.File
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return "", err
@@ -401,44 +387,51 @@ func verifyClusterNative(file string) (string, error) {
 		return "", fmt.Errorf("解析 YAML 失败: %w", err)
 	}
 
-	userName, clusterName := "", ""
+	if expected == "" || selected.User == "" || selected.Cluster == "" || selected.Server == "" {
+		return "", errors.New("所选用户缺少凭据或集群，无法验证")
+	}
 	for _, c := range kc.Contexts {
-		if c.Name == kc.CurrentContext {
-			userName, clusterName = c.Context.User, c.Context.Cluster
-			break
+		if c.Context.User == selected.User && c.Context.Cluster == selected.Cluster {
+			msg, err := probeCluster(context.Background(), file, &kc, selected.User, selected.Cluster, expected, selected.Server)
+			if errors.Is(err, errRestricted) {
+				return "集群访问权限受限（403）", nil
+			}
+			return msg, err
 		}
 	}
-	if userName == "" && len(kc.Users) > 0 {
-		userName = kc.Users[0].Name
-	}
-	if clusterName == "" && len(kc.Clusters) > 0 {
-		clusterName = kc.Clusters[0].Name
-	}
+	return "", errors.New("所选用户与集群的关联已变化，请重新扫描")
+}
 
-	token := ""
+var errRejected = errors.New("token 未被集群接受（401）")
+var errRestricted = errors.New("集群访问权限受限（403）")
+
+func probeCluster(ctx context.Context, file string, kc *kubeConfig, userName, clusterName, expected, expectedServer string) (string, error) {
+	var token string
+	users := 0
 	for _, u := range kc.Users {
 		if u.Name == userName {
+			users++
 			token = u.User.Token
-			break
 		}
 	}
-	if token == "" {
-		return "", errors.New("文件里没有可用 token")
+	if users != 1 || token == "" || token != expected {
+		return "", errors.New("所选用户不唯一或 token 已变化，请重新扫描")
 	}
 
 	var server, caFile, caData string
 	insecure := false
+	clusters := 0
 	for _, c := range kc.Clusters {
 		if c.Name == clusterName {
+			clusters++
 			server = c.Cluster.Server
 			caFile = c.Cluster.CertificateAuthority
 			caData = c.Cluster.CertificateAuthorityData
 			insecure = c.Cluster.InsecureSkipTLSVerify
-			break
 		}
 	}
-	if server == "" {
-		return "", errors.New("kubeconfig 里没有集群地址")
+	if clusters != 1 || server == "" || server != expectedServer {
+		return "", errors.New("所选集群不唯一或地址已变化，请重新扫描")
 	}
 
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -468,13 +461,16 @@ func verifyClusterNative(file string) (string, error) {
 	}
 
 	client := &http.Client{
-		Timeout: 15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       15 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: tlsCfg,
 			Proxy:           http.ProxyFromEnvironment,
 		},
 	}
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(server, "/")+"/version", nil)
+	// This transport owns a per-cluster CA pool and cannot be reused by later probes.
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(server, "/")+"/version", nil)
 	if err != nil {
 		return "", err
 	}
@@ -486,7 +482,11 @@ func verifyClusterNative(file string) (string, error) {
 		return "", errors.New(firstLine(err.Error()))
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	const maxBody = 1 << 20
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if resp.StatusCode == http.StatusOK && (readErr != nil || len(body) > maxBody) {
+		return "", errors.New("集群版本响应不完整或过大")
+	}
 
 	switch {
 	case resp.StatusCode == http.StatusOK:
@@ -497,11 +497,11 @@ func verifyClusterNative(file string) (string, error) {
 		if json.Unmarshal(body, &v) == nil && v.Major != "" {
 			return fmt.Sprintf("认证通过 · 集群 %s.%s", v.Major, strings.TrimRight(v.Minor, "+")), nil
 		}
-		return "认证通过", nil
+		return "", errors.New("无法识别集群版本响应")
 	case resp.StatusCode == http.StatusForbidden:
-		return "认证通过（身份权限受限，属正常）", nil
+		return "", errRestricted
 	case resp.StatusCode == http.StatusUnauthorized:
-		return "", fmt.Errorf("token 未被集群接受（401）：%s", statusMessage(body))
+		return "", fmt.Errorf("%w：%s", errRejected, statusMessage(body))
 	default:
 		return "", fmt.Errorf("集群返回 %d：%s", resp.StatusCode, statusMessage(body))
 	}
@@ -542,21 +542,32 @@ func statusMessage(body []byte) string {
 
 // tokenExpiry 解析 JWT 的 exp；不是 JWT 就返回 false
 func tokenExpiry(tok string) (time.Time, bool) {
+	exp, _ := tokenTimes(tok)
+	if exp == 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(exp, 0), true
+}
+
+func tokenTimes(tok string) (int64, int64) {
 	parts := strings.Split(tok, ".")
 	if len(parts) != 3 {
-		return time.Time{}, false
+		return 0, 0
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
-		return time.Time{}, false
+		return 0, 0
 	}
 	var claims struct {
-		Exp int64 `json:"exp"`
+		Exp int64           `json:"exp"`
+		Iat json.RawMessage `json:"iat"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
-		return time.Time{}, false
+		return 0, 0
 	}
-	return time.Unix(claims.Exp, 0), true
+	var iat int64
+	_ = json.Unmarshal(claims.Iat, &iat)
+	return claims.Exp, iat
 }
 
 func copyFile(src, dst string) error {
