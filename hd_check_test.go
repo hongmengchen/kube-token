@@ -29,7 +29,7 @@ func TestHD2NativeManifest(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != toolID || m.Name == "" || m.Protocol != 2 || m.Version != "2.0.0-beta.2" || m.Engines.HarnessDesk != "^2.0.0" ||
+	if m.ID != toolID || m.Name == "" || m.Protocol != 2 || m.Version != "2.0.0-beta.4" || m.Engines.HarnessDesk != "^2.0.0" ||
 		len(m.Platforms) != 1 || m.Platforms[0] != "win32-x64" || len(m.Entries) != 2 ||
 		m.Methods == nil || len(m.Methods) != 0 || m.Permissions == nil || len(m.Permissions) != 0 ||
 		m.Contributes.Label == "" || !m.Contributes.Background {
