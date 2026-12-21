@@ -11,3 +11,5 @@ session.json
 
 # GitHub issue 模板的配置不是 Vault 配置
 !.github/ISSUE_TEMPLATE/config.yml
+
+/v2/out/
