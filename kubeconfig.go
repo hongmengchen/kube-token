@@ -213,10 +213,16 @@ func applyTokenWith(e Entry, token, kubectlPath string) (backup string, err erro
 	if !found {
 		return "", errors.New("所选用户不存在，请重新扫描")
 	}
-	backup = fmt.Sprintf("%s.bak.%s", e.File, time.Now().Format("20060102-150405"))
+	backupDir := filepath.Join(filepath.Dir(e.File), "backups")
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		return "", fmt.Errorf("创建备份目录失败: %w", err)
+	}
+	base := filepath.Base(e.File)
+	backup = filepath.Join(backupDir, fmt.Sprintf("%s.bak.%s", base, time.Now().Format("20060102-150405")))
 	if err := copyFile(e.File, backup); err != nil {
 		return "", fmt.Errorf("备份失败: %w", err)
 	}
+	pruneBackups(backupDir, base, 5)
 
 	if kubectlPath != "" {
 		cmd := exec.Command(kubectlPath, "--kubeconfig", e.File, "config", "set-credentials", e.User, "--token="+token)
@@ -568,6 +574,30 @@ func tokenTimes(tok string) (int64, int64) {
 	var iat int64
 	_ = json.Unmarshal(claims.Iat, &iat)
 	return claims.Exp, iat
+}
+
+func pruneBackups(dir, base string, keep int) {
+	if keep <= 0 {
+		return
+	}
+	prefix := base + ".bak."
+	items, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, it := range items {
+		if !it.IsDir() && strings.HasPrefix(it.Name(), prefix) {
+			names = append(names, it.Name())
+		}
+	}
+	if len(names) <= keep {
+		return
+	}
+	sort.Strings(names)
+	for _, name := range names[:len(names)-keep] {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 func copyFile(src, dst string) error {
