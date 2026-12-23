@@ -1,7 +1,7 @@
 {
   "id": "kube-token",
   "name": "Kube Token",
-  "version": "2.0.2",
+  "version": "2.0.6",
   "protocol": 2,
   "engines": { "harnessDesk": "^2.0.0" },
   "platforms": ["win32-x64"],
@@ -11,7 +11,7 @@
     "cli": { "runtime": "native", "file": "kube-token.exe" },
     "tui": { "runtime": "native", "file": "kube-token.exe" }
   },
-  "methods": ["list", "setToken", "verify", "doctor", "logout"],
+  "methods": ["list", "setToken", "verify", "doctor", "logout", "vaultStatus", "vaultConfig", "vaultLogin", "vaultRefresh"],
   "permissions": [],
   "contributes": { "label": "Kube 凭据", "background": true }
 }

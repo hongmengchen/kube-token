@@ -10,6 +10,11 @@ const state = {
   noVerify: false,
   busy: '',
   notice: null,
+  vault: null,
+  vaultNotice: null,
+  showVaultCfg: false,
+  vaultForm: { addr: '', namespace: '', method: 'ldap', username: '', secretPath: '', insecure: false },
+  vaultPassword: '',
 }
 
 const keyOf = e => e.file + '::' + e.user
@@ -36,6 +41,8 @@ function render() {
   const busy = !!state.busy
   const selected = state.entries.find(e => keyOf(e) === state.selectedKey) || null
   const expiredCount = state.entries.filter(e => e.expired).length
+  const v = state.vault
+  const loggedIn = !!v?.session?.loggedIn
 
   const view = el('div', null,
     el('header', { class: 'head' },
@@ -49,12 +56,87 @@ function render() {
       ),
       el('div', { class: 'actions' },
         el('button', { disabled: busy, onClick: runDoctor }, state.busy === 'doctor' ? '检查中…' : 'Vault 检查'),
-        el('button', { class: 'danger', disabled: busy, onClick: runLogout }, '忘掉 Vault 登录'),
+        el('button', { class: 'danger', disabled: busy, onClick: runLogout }, '退出 Vault'),
         el('button', { disabled: busy, onClick: load }, state.busy === 'load' ? '刷新中…' : '刷新')
       )
     ),
     state.notice ? el('div', { class: 'notice ' + state.notice.kind, role: 'status' }, state.notice.text) : null,
     state.errors.length ? el('div', { class: 'notice warn' }, '部分文件读取失败：' + state.errors.join('；')) : null,
+
+    el('section', { class: 'card' },
+      el('div', { class: 'head', style: 'margin-bottom:8px' },
+        el('div', { class: 'head-title' },
+          el('h2', { style: 'margin:0' }, 'Vault 登录与续期'),
+          v?.cliFound
+            ? el('span', { class: 'badge ok' }, '官方 vault CLI')
+            : el('span', { class: 'badge warn' }, '未检测到 vault CLI'),
+          loggedIn
+            ? el('span', { class: 'badge ok' }, '已登录' + (v.session.displayName ? ' · ' + v.session.displayName : ''))
+            : el('span', { class: 'badge warn' }, '未登录')
+        ),
+        el('div', { class: 'actions' },
+          el('button', { disabled: busy, onClick: () => { state.showVaultCfg = !state.showVaultCfg; render() } },
+            state.showVaultCfg ? '收起配置' : '配置 Vault'
+          )
+        )
+      ),
+      v?.health?.message ? el('div', { class: 'muted', style: 'margin-bottom:8px' },
+        v.health.message + (v.session?.expireTime ? ' · 到期 ' + v.session.expireTime : '')
+      ) : null,
+      state.showVaultCfg ? el('div', { style: 'margin-bottom:12px' },
+        el('div', { class: 'field' },
+          el('label', { for: 'v-addr' }, 'Vault 地址（例如 https://vault.example.com）'),
+          el('input', {
+            id: 'v-addr', class: 'input mono', type: 'url', placeholder: 'https://vault.example.com',
+            value: state.vaultForm.addr, disabled: busy,
+            onInput: e => { state.vaultForm.addr = e.target.value }
+          })
+        ),
+        el('div', { class: 'field' },
+          el('label', { for: 'v-user' }, '用户名（LDAP / userpass）'),
+          el('input', {
+            id: 'v-user', class: 'input mono', type: 'text', placeholder: 'your-username',
+            value: state.vaultForm.username, disabled: busy,
+            onInput: e => { state.vaultForm.username = e.target.value }
+          })
+        ),
+        el('div', { class: 'field' },
+          el('label', { for: 'v-secret' }, '密钥路径（用于一键获取 K8s Token，例如 kubernetes/creds/xxx）'),
+          el('input', {
+            id: 'v-secret', class: 'input mono', type: 'text', placeholder: '可先留空，登录后再填',
+            value: state.vaultForm.secretPath, disabled: busy,
+            onInput: e => { state.vaultForm.secretPath = e.target.value }
+          })
+        ),
+        el('div', { class: 'field' },
+          el('label', { for: 'v-ns' }, 'Namespace（可选）'),
+          el('input', {
+            id: 'v-ns', class: 'input mono', type: 'text', placeholder: '留空使用默认',
+            value: state.vaultForm.namespace, disabled: busy,
+            onInput: e => { state.vaultForm.namespace = e.target.value }
+          })
+        ),
+        el('div', { class: 'row' },
+          el('label', { class: 'check' },
+            el('input', { type: 'checkbox', checked: state.vaultForm.insecure, disabled: busy, onChange: e => { state.vaultForm.insecure = e.target.checked } }),
+            '跳过 TLS 证书校验（仅自签证书时勾选）'
+          )
+        ),
+        el('button', { type: 'button', class: 'primary', disabled: busy, onClick: onSaveVaultCfg }, state.busy === 'vcfg' ? '保存中…' : '保存配置')
+      ) : null,
+      !loggedIn ? el('div', { class: 'row', style: 'margin:0' },
+        el('input', {
+          class: 'input mono', style: 'flex:1;min-width:200px', type: 'password', autocomplete: 'off',
+          placeholder: '输入 Vault 密码（仅通过 stdin 传给 vault CLI，不落盘）',
+          value: state.vaultPassword, disabled: busy,
+          onInput: e => { state.vaultPassword = e.target.value },
+          onKeydown: e => { if (e.key === 'Enter') onVaultLogin(e) }
+        }),
+        el('button', { type: 'button', class: 'primary', disabled: busy, onClick: onVaultLogin }, state.busy === 'vlogin' ? '登录中…' : '登录 Vault')
+      ) : null,
+      state.vaultNotice ? el('div', { class: 'notice ' + state.vaultNotice.kind, role: 'status', style: 'margin:10px 0 0' }, state.vaultNotice.text) : null
+    ),
+
     el('section', { class: 'card' },
       el('h2', null, 'kubeconfig 条目'),
       state.entries.length === 0
@@ -81,14 +163,15 @@ function render() {
     ),
     selected ? el('section', { class: 'card' },
       el('h2', null, '替换 Token · ' + selected.user),
-      el('form', { onSubmit: e => onSubmit(e, selected) },
+      el('div', null,
         el('div', { class: 'field' },
-          el('label', { for: 'token' }, '新 Token（不会回显，写入前自动备份）'),
+          el('label', { for: 'token' }, '手动粘贴新 Token（不会回显，写入前自动备份）'),
           el('input', {
             id: 'token', class: 'input mono', type: 'password', autocomplete: 'off',
             placeholder: '粘贴新的 Kubernetes bearer token',
             value: state.token, disabled: busy,
-            onInput: e => { state.token = e.target.value }
+            onInput: e => { state.token = e.target.value },
+            onKeydown: e => { if (e.key === 'Enter') onSubmit(e, selected) }
           })
         ),
         el('div', { class: 'row' },
@@ -98,7 +181,10 @@ function render() {
           )
         ),
         el('div', { class: 'actions' },
-          el('button', { type: 'submit', class: 'primary', disabled: busy }, state.busy === 'set' ? '写入中…' : '替换并验证'),
+          loggedIn && v?.config?.secretPath
+            ? el('button', { type: 'button', class: 'primary', disabled: busy, onClick: () => runVaultRefresh(selected) }, state.busy === 'vrefresh' ? '获取中…' : '从 Vault 获取并更新')
+            : null,
+          el('button', { type: 'button', class: (loggedIn && v?.config?.secretPath) ? '' : 'primary', disabled: busy, onClick: e => onSubmit(e, selected) }, state.busy === 'set' ? '写入中…' : '手动替换并验证'),
           el('button', { type: 'button', disabled: busy, onClick: () => runVerify(selected) }, state.busy === 'verify' ? '验证中…' : '验证当前集群')
         )
       )
@@ -110,6 +196,26 @@ function render() {
 function setNotice(kind, text) {
   state.notice = { kind, text }
   render()
+}
+
+async function loadVault() {
+  try {
+    const v = await window.desk.invoke('vaultStatus')
+    state.vault = v
+    if (v?.config) {
+      state.vaultForm = {
+        addr: v.config.addr || '',
+        namespace: v.config.namespace || '',
+        method: v.config.method || 'ldap',
+        username: v.config.username || '',
+        secretPath: v.config.secretPath || '',
+        insecure: !!v.config.insecure,
+      }
+      if (!v.config.addr) state.showVaultCfg = true
+    }
+  } catch (e) {
+    // Keep kubeconfig list usable even if Vault check fails.
+  }
 }
 
 async function load() {
@@ -124,6 +230,7 @@ async function load() {
       const cur = state.entries.find(e => e.isCurrent) || state.entries[0]
       state.selectedKey = cur ? keyOf(cur) : ''
     }
+    await loadVault()
   } catch (e) {
     setNotice('err', '扫描 kubeconfig 失败：' + (e?.message || e))
     return
@@ -133,8 +240,85 @@ async function load() {
   }
 }
 
+async function onSaveVaultCfg(e) {
+  e?.preventDefault?.()
+  if (!state.vaultForm.addr.trim()) return setVaultNotice('warn', '请填写 Vault 地址')
+  state.busy = 'vcfg'
+  state.vaultNotice = { kind: 'warn', text: '正在保存配置并检查 Vault 连接…' }
+  render()
+  try {
+    await window.desk.invoke('vaultConfig', state.vaultForm)
+    await loadVault()
+    state.showVaultCfg = false
+    const ok = !!state.vault?.health?.ok
+    const msg = state.vault?.health?.message || '已保存 Vault 配置'
+    setVaultNotice(ok ? 'ok' : 'warn', ok ? '已保存并连接成功：' + msg : '已保存配置：' + msg)
+  } catch (err) {
+    setVaultNotice('err', '保存失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
+function setVaultNotice(kind, text) {
+  state.vaultNotice = { kind, text }
+  state.notice = { kind, text }
+  render()
+}
+
+async function onVaultLogin(e) {
+  e?.preventDefault?.()
+  const addr = state.vaultForm.addr.trim()
+  if (!addr) {
+    state.showVaultCfg = true
+    return setVaultNotice('warn', '请先填写 Vault 地址')
+  }
+  if (!state.vaultPassword) return setVaultNotice('warn', '请输入 Vault 密码')
+  state.busy = 'vlogin'
+  state.vaultNotice = { kind: 'warn', text: '正在登录 ' + addr + ' …' }
+  render()
+  try {
+    // Auto-save form changes so users don't accidentally log in against a stale address.
+    const cfg = state.vault?.config
+    if (!cfg || cfg.addr !== addr || cfg.username !== state.vaultForm.username.trim() || cfg.namespace !== state.vaultForm.namespace.trim() || cfg.secretPath !== state.vaultForm.secretPath.trim() || !!cfg.insecure !== !!state.vaultForm.insecure) {
+      await window.desk.invoke('vaultConfig', state.vaultForm)
+    }
+    await window.desk.invoke('vaultLogin', { password: state.vaultPassword })
+    state.vaultPassword = ''
+    state.showVaultCfg = false
+    await loadVault()
+    setVaultNotice('ok', 'Vault 登录成功' + (state.vault?.session?.displayName ? ' · ' + state.vault.session.displayName : '（已通过官方 vault CLI 保存会话）'))
+  } catch (err) {
+    setVaultNotice('err', 'Vault 登录失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
+async function runVaultRefresh(entry) {
+  state.busy = 'vrefresh'
+  state.notice = null
+  render()
+  try {
+    const r = await window.desk.invoke('vaultRefresh', {
+      file: entry.file,
+      user: entry.user,
+      noVerify: state.noVerify,
+    })
+    await load()
+    setNotice('ok', '已从 Vault 刷新 ' + entry.user + (r.verified ? '（' + r.verified + '）' : '（未联网验证）'))
+  } catch (err) {
+    setNotice('err', 'Vault 刷新失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
 async function onSubmit(e, entry) {
-  e.preventDefault()
+  e?.preventDefault?.()
   if (!state.token.trim()) return setNotice('warn', '请粘贴新的 token')
   state.busy = 'set'
   state.notice = null
@@ -188,14 +372,15 @@ async function runDoctor() {
 }
 
 async function runLogout() {
-  if (!window.confirm('确定忘掉本机保存的 Vault 登录会话？kubeconfig 不会受影响。')) return
+  if (!window.confirm('确定退出 Vault 登录并清除 ~/.vault-token？kubeconfig 不会受影响。')) return
   state.busy = 'logout'
   render()
   try {
     await window.desk.invoke('logout')
-    setNotice('ok', '已清除本机保存的 Vault 登录会话')
+    await loadVault()
+    setNotice('ok', '已退出 Vault 登录')
   } catch (err) {
-    setNotice('err', '清除失败：' + (err?.message || err))
+    setNotice('err', '退出失败：' + (err?.message || err))
   } finally {
     state.busy = ''
     render()
