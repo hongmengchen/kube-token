@@ -199,7 +199,9 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 				"secretPath": cfg.Secret.Path,
 				"insecure":   cfg.TLS.Insecure,
 				"caCert":     cfg.TLS.CACert,
+				"autoUpdate": cfg.AutoUpdate,
 			},
+			"autoWindowMinutes": int(autoRefreshWindow.Minutes()),
 		}
 		if cliPath != "" && cfg.Addr != "" {
 			out["health"] = vaultStatusCLI(cfg)
@@ -227,30 +229,52 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 	case "vaultConfig":
 		if len(args) > 0 {
 			var input struct {
-				Addr       string `json:"addr"`
-				Namespace  string `json:"namespace"`
-				Method     string `json:"method"`
-				Path       string `json:"path"`
-				Username   string `json:"username"`
-				SecretPath string `json:"secretPath"`
-				Insecure   bool   `json:"insecure"`
-				CACert     string `json:"caCert"`
+				Addr       *string `json:"addr"`
+				Namespace  *string `json:"namespace"`
+				Method     *string `json:"method"`
+				Path       *string `json:"path"`
+				Username   *string `json:"username"`
+				SecretPath *string `json:"secretPath"`
+				Insecure   *bool   `json:"insecure"`
+				CACert     *string `json:"caCert"`
+				AutoUpdate *bool   `json:"autoUpdate"`
 			}
 			if err := json.Unmarshal(args[0], &input); err != nil {
 				return nil, errors.New("参数格式无效")
 			}
 			cfg := currentVaultConfig()
-			cfg.Addr = strings.TrimSpace(input.Addr)
-			cfg.Namespace = strings.TrimSpace(input.Namespace)
-			cfg.Auth.Method = strings.TrimSpace(input.Method)
-			cfg.Auth.Path = strings.TrimSpace(input.Path)
-			cfg.Auth.Username = strings.TrimSpace(input.Username)
-			cfg.Secret.Path = strings.TrimSpace(input.SecretPath)
-			cfg.TLS.Insecure = input.Insecure
-			cfg.TLS.CACert = strings.TrimSpace(input.CACert)
+			if input.Addr != nil {
+				cfg.Addr = strings.TrimSpace(*input.Addr)
+			}
+			if input.Namespace != nil {
+				cfg.Namespace = strings.TrimSpace(*input.Namespace)
+			}
+			if input.Method != nil {
+				cfg.Auth.Method = strings.TrimSpace(*input.Method)
+			}
+			if input.Path != nil {
+				cfg.Auth.Path = strings.TrimSpace(*input.Path)
+			}
+			if input.Username != nil {
+				cfg.Auth.Username = strings.TrimSpace(*input.Username)
+			}
+			if input.SecretPath != nil {
+				cfg.Secret.Path = strings.TrimSpace(*input.SecretPath)
+			}
+			if input.Insecure != nil {
+				cfg.TLS.Insecure = *input.Insecure
+			}
+			if input.CACert != nil {
+				cfg.TLS.CACert = strings.TrimSpace(*input.CACert)
+			}
+			if input.AutoUpdate != nil {
+				cfg.AutoUpdate = *input.AutoUpdate
+			}
 			normalizeVaultConfig(cfg)
-			if err := cfg.checkAddress(); err != nil {
-				return nil, err
+			if cfg.Addr != "" {
+				if err := cfg.checkAddress(); err != nil {
+					return nil, err
+				}
 			}
 			if _, err := saveVaultConfig(cfg); err != nil {
 				return nil, err
@@ -266,6 +290,7 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			"secretPath": cfg.Secret.Path,
 			"insecure":   cfg.TLS.Insecure,
 			"caCert":     cfg.TLS.CACert,
+			"autoUpdate": cfg.AutoUpdate,
 		}, nil
 
 	case "vaultLogin":

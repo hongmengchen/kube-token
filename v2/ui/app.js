@@ -13,8 +13,9 @@ const state = {
   vault: null,
   vaultNotice: null,
   showVaultCfg: false,
-  vaultForm: { addr: '', namespace: '', method: 'ldap', username: '', secretPath: '', insecure: false },
+  vaultForm: { addr: '', namespace: '', method: 'ldap', username: '', secretPath: '', insecure: false, autoUpdate: false },
   vaultPassword: '',
+  lastAutoAttempt: 0,
 }
 
 const keyOf = e => e.file + '::' + e.user
@@ -75,7 +76,10 @@ function render() {
             : el('span', { class: 'badge warn' }, '未登录')
         ),
         el('div', { class: 'actions' },
-          el('button', { disabled: busy, onClick: () => { state.showVaultCfg = !state.showVaultCfg; render() } },
+          el('button', { type: 'button', disabled: busy, onClick: () => runVaultRefresh(selected) },
+            state.busy === 'vrefresh' ? '刷新中…' : '从 Vault 刷新 Token'
+          ),
+          el('button', { type: 'button', disabled: busy, onClick: () => { state.showVaultCfg = !state.showVaultCfg; render() } },
             state.showVaultCfg ? '收起配置' : '配置 Vault'
           )
         )
@@ -83,6 +87,17 @@ function render() {
       v?.health?.message ? el('div', { class: 'muted', style: 'margin-bottom:8px' },
         v.health.message + (v.session?.expireTime ? ' · 到期 ' + v.session.expireTime : '')
       ) : null,
+      el('div', { class: 'row', style: 'margin:0 0 10px' },
+        el('label', { class: 'check' },
+          el('input', {
+            type: 'checkbox',
+            checked: !!state.vaultForm.autoUpdate,
+            disabled: busy,
+            onChange: e => onToggleAutoUpdate(e.target.checked)
+          }),
+          `过期前自动刷新（提前 ${v?.autoWindowMinutes || 10} 分钟或已过期时自动从 Vault 替换选中条目）`
+        )
+      ),
       state.showVaultCfg ? el('div', { style: 'margin-bottom:12px' },
         el('div', { class: 'field' },
           el('label', { for: 'v-addr' }, 'Vault 地址（例如 https://vault.example.com）'),
@@ -181,9 +196,9 @@ function render() {
           )
         ),
         el('div', { class: 'actions' },
-          loggedIn && v?.config?.secretPath
-            ? el('button', { type: 'button', class: 'primary', disabled: busy, onClick: () => runVaultRefresh(selected) }, state.busy === 'vrefresh' ? '获取中…' : '从 Vault 获取并更新')
-            : null,
+          el('button', { type: 'button', class: (loggedIn && v?.config?.secretPath) ? 'primary' : '', disabled: busy, onClick: () => runVaultRefresh(selected) },
+            state.busy === 'vrefresh' ? '刷新中…' : '从 Vault 刷新 Token'
+          ),
           el('button', { type: 'button', class: (loggedIn && v?.config?.secretPath) ? '' : 'primary', disabled: busy, onClick: e => onSubmit(e, selected) }, state.busy === 'set' ? '写入中…' : '手动替换并验证'),
           el('button', { type: 'button', disabled: busy, onClick: () => runVerify(selected) }, state.busy === 'verify' ? '验证中…' : '验证当前集群')
         )
@@ -210,6 +225,7 @@ async function loadVault() {
         username: v.config.username || '',
         secretPath: v.config.secretPath || '',
         insecure: !!v.config.insecure,
+        autoUpdate: !!v.config.autoUpdate,
       }
       if (!v.config.addr) state.showVaultCfg = true
     }
@@ -297,9 +313,39 @@ async function onVaultLogin(e) {
   }
 }
 
-async function runVaultRefresh(entry) {
+async function onToggleAutoUpdate(enabled) {
+  state.vaultForm.autoUpdate = enabled
+  state.busy = 'auto'
+  render()
+  try {
+    await window.desk.invoke('vaultConfig', { autoUpdate: enabled })
+    await loadVault()
+    setVaultNotice('ok', enabled ? `已开启过期前自动刷新（提前 ${state.vault?.autoWindowMinutes || 10} 分钟）` : '已关闭自动刷新')
+    if (enabled) maybeAutoRefresh()
+  } catch (err) {
+    state.vaultForm.autoUpdate = !enabled
+    setVaultNotice('err', '保存自动刷新开关失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
+async function runVaultRefresh(entry, isAuto = false) {
+  if (!entry) {
+    entry = state.entries.find(e => keyOf(e) === state.selectedKey) || state.entries.find(e => e.isCurrent) || state.entries[0]
+  }
+  if (!entry) return setVaultNotice('warn', '请先在下方选择一个 kubeconfig 条目')
+  if (!state.vault?.session?.loggedIn) {
+    state.showVaultCfg = true
+    return setVaultNotice('warn', '请先登录 Vault，再执行刷新')
+  }
+  if (!state.vault?.config?.secretPath) {
+    state.showVaultCfg = true
+    return setVaultNotice('warn', '请先在「配置 Vault」中填写密钥路径（secretPath），例如 kubernetes/creds/xxx')
+  }
   state.busy = 'vrefresh'
-  state.notice = null
+  state.vaultNotice = { kind: 'warn', text: (isAuto ? '自动刷新中：' : '正在从 Vault 刷新 ') + entry.user + ' …' }
   render()
   try {
     const r = await window.desk.invoke('vaultRefresh', {
@@ -308,13 +354,26 @@ async function runVaultRefresh(entry) {
       noVerify: state.noVerify,
     })
     await load()
-    setNotice('ok', '已从 Vault 刷新 ' + entry.user + (r.verified ? '（' + r.verified + '）' : '（未联网验证）'))
+    const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    setVaultNotice('ok', `${isAuto ? '已自动刷新' : '已刷新'} ${entry.user}（${time}）` + (r.verified ? ' · ' + r.verified : ' · 未联网验证'))
   } catch (err) {
-    setNotice('err', 'Vault 刷新失败：' + (err?.message || err))
+    setVaultNotice('err', (isAuto ? '自动刷新失败：' : 'Vault 刷新失败：') + (err?.message || err))
   } finally {
     state.busy = ''
     render()
   }
+}
+
+function maybeAutoRefresh() {
+  if (state.busy || !state.vault?.config?.autoUpdate) return
+  if (!state.vault?.session?.loggedIn || !state.vault?.config?.secretPath) return
+  const target = state.entries.find(e => keyOf(e) === state.selectedKey) || state.entries.find(e => e.isCurrent) || state.entries[0]
+  if (!target) return
+  if (!target.expired && !target.soon && target.hasToken) return
+  // Throttle auto attempts to once every 2 minutes to avoid hammering Vault on errors.
+  if (Date.now() - state.lastAutoAttempt < 120000) return
+  state.lastAutoAttempt = Date.now()
+  void runVaultRefresh(target, true)
 }
 
 async function onSubmit(e, entry) {
@@ -387,4 +446,5 @@ async function runLogout() {
   }
 }
 
-load()
+load().then(() => maybeAutoRefresh())
+setInterval(() => maybeAutoRefresh(), 60000)
