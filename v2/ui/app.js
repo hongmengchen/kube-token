@@ -13,7 +13,11 @@ const state = {
   vault: null,
   vaultNotice: null,
   showVaultCfg: false,
-  vaultForm: { addr: '', namespace: '', method: 'ldap', username: '', secretPath: '', insecure: false, autoUpdate: false },
+  vaultForm: {
+    addr: '', method: 'ldap', path: '', username: '',
+    secretPath: '', secretParams: '', namespace: '',
+    targetFile: '', targetUser: '', insecure: false, autoUpdate: false
+  },
   vaultPassword: '',
   lastAutoAttempt: 0,
 }
@@ -100,7 +104,7 @@ function render() {
       ),
       state.showVaultCfg ? el('div', { style: 'margin-bottom:12px' },
         el('div', { class: 'field' },
-          el('label', { for: 'v-addr' }, 'Vault 地址（例如 https://vault.example.com）'),
+          el('label', { for: 'v-addr' }, 'Vault 地址'),
           el('input', {
             id: 'v-addr', class: 'input mono', type: 'url', placeholder: 'https://vault.example.com',
             value: state.vaultForm.addr, disabled: busy,
@@ -108,33 +112,77 @@ function render() {
           })
         ),
         el('div', { class: 'field' },
-          el('label', { for: 'v-user' }, '用户名（LDAP / userpass）'),
+          el('label', { for: 'v-method' }, '认证方式'),
+          el('select', {
+            id: 'v-method', class: 'input mono', disabled: busy,
+            onChange: e => { state.vaultForm.method = e.target.value; render() }
+          },
+            ['ldap', 'userpass', 'token'].map(m => el('option', { value: m, selected: state.vaultForm.method === m }, m))
+          )
+        ),
+        state.vaultForm.method !== 'token' ? el('div', { class: 'field' },
+          el('label', { for: 'v-user' }, '用户名'),
           el('input', {
             id: 'v-user', class: 'input mono', type: 'text', placeholder: 'your-username',
             value: state.vaultForm.username, disabled: busy,
             onInput: e => { state.vaultForm.username = e.target.value }
           })
-        ),
+        ) : null,
         el('div', { class: 'field' },
-          el('label', { for: 'v-secret' }, '密钥路径（用于一键获取 K8s Token，例如 kubernetes/creds/xxx）'),
+          el('label', { for: 'v-secret' }, '密钥路径'),
           el('input', {
-            id: 'v-secret', class: 'input mono', type: 'text', placeholder: '可先留空，登录后再填',
+            id: 'v-secret', class: 'input mono', type: 'text', placeholder: '<mount>/creds/<role>',
             value: state.vaultForm.secretPath, disabled: busy,
             onInput: e => { state.vaultForm.secretPath = e.target.value }
           })
         ),
         el('div', { class: 'field' },
-          el('label', { for: 'v-ns' }, 'Namespace（可选）'),
+          el('label', { for: 'v-params' }, '请求参数（k=v，多个用逗号分隔，留空使用默认）'),
           el('input', {
-            id: 'v-ns', class: 'input mono', type: 'text', placeholder: '留空使用默认',
-            value: state.vaultForm.namespace, disabled: busy,
-            onInput: e => { state.vaultForm.namespace = e.target.value }
+            id: 'v-params', class: 'input mono', type: 'text', placeholder: 'kubernetes_namespace=default',
+            value: state.vaultForm.secretParams, disabled: busy,
+            onInput: e => { state.vaultForm.secretParams = e.target.value }
           })
         ),
-        el('div', { class: 'row' },
-          el('label', { class: 'check' },
-            el('input', { type: 'checkbox', checked: state.vaultForm.insecure, disabled: busy, onChange: e => { state.vaultForm.insecure = e.target.checked } }),
-            '跳过 TLS 证书校验（仅自签证书时勾选）'
+        el('details', { style: 'margin:8px 0 12px' },
+          el('summary', { class: 'muted', style: 'cursor:pointer;margin-bottom:8px' }, '高级选项（留空按 Vault / kubectl 官方默认）'),
+          el('div', { class: 'field' },
+            el('label', { for: 'v-path' }, '认证路径（留空=同认证方式）'),
+            el('input', {
+              id: 'v-path', class: 'input mono', type: 'text', placeholder: state.vaultForm.method || 'ldap',
+              value: state.vaultForm.path, disabled: busy,
+              onInput: e => { state.vaultForm.path = e.target.value }
+            })
+          ),
+          el('div', { class: 'field' },
+            el('label', { for: 'v-ns' }, 'Namespace（可选）'),
+            el('input', {
+              id: 'v-ns', class: 'input mono', type: 'text', placeholder: '留空使用默认',
+              value: state.vaultForm.namespace, disabled: busy,
+              onInput: e => { state.vaultForm.namespace = e.target.value }
+            })
+          ),
+          el('div', { class: 'field' },
+            el('label', { for: 'v-tfile' }, '目标文件（留空=当前扫描到的文件）'),
+            el('input', {
+              id: 'v-tfile', class: 'input mono', type: 'text', placeholder: '~/.kube/config',
+              value: state.vaultForm.targetFile, disabled: busy,
+              onInput: e => { state.vaultForm.targetFile = e.target.value }
+            })
+          ),
+          el('div', { class: 'field' },
+            el('label', { for: 'v-tuser' }, '目标 user（留空=当前 context 的 user）'),
+            el('input', {
+              id: 'v-tuser', class: 'input mono', type: 'text', placeholder: '留空跟随当前选中条目',
+              value: state.vaultForm.targetUser, disabled: busy,
+              onInput: e => { state.vaultForm.targetUser = e.target.value }
+            })
+          ),
+          el('div', { class: 'row', style: 'margin:4px 0 0' },
+            el('label', { class: 'check' },
+              el('input', { type: 'checkbox', checked: state.vaultForm.insecure, disabled: busy, onChange: e => { state.vaultForm.insecure = e.target.checked } }),
+              '跳过 TLS 证书校验（仅自签证书时勾选）'
+            )
           )
         ),
         el('button', { type: 'button', class: 'primary', disabled: busy, onClick: onSaveVaultCfg }, state.busy === 'vcfg' ? '保存中…' : '保存配置')
@@ -220,10 +268,14 @@ async function loadVault() {
     if (v?.config) {
       state.vaultForm = {
         addr: v.config.addr || '',
-        namespace: v.config.namespace || '',
         method: v.config.method || 'ldap',
+        path: v.config.path || '',
         username: v.config.username || '',
         secretPath: v.config.secretPath || '',
+        secretParams: v.config.secretParams || '',
+        namespace: v.config.namespace || '',
+        targetFile: v.config.targetFile || '',
+        targetUser: v.config.targetUser || '',
         insecure: !!v.config.insecure,
         autoUpdate: !!v.config.autoUpdate,
       }
@@ -296,9 +348,20 @@ async function onVaultLogin(e) {
   render()
   try {
     // Auto-save form changes so users don't accidentally log in against a stale address.
+    const f = state.vaultForm
     const cfg = state.vault?.config
-    if (!cfg || cfg.addr !== addr || cfg.username !== state.vaultForm.username.trim() || cfg.namespace !== state.vaultForm.namespace.trim() || cfg.secretPath !== state.vaultForm.secretPath.trim() || !!cfg.insecure !== !!state.vaultForm.insecure) {
-      await window.desk.invoke('vaultConfig', state.vaultForm)
+    if (!cfg
+      || cfg.addr !== addr
+      || (cfg.method || 'ldap') !== (f.method || 'ldap')
+      || (cfg.path || '') !== f.path.trim()
+      || (cfg.username || '') !== f.username.trim()
+      || (cfg.namespace || '') !== f.namespace.trim()
+      || (cfg.secretPath || '') !== f.secretPath.trim()
+      || (cfg.secretParams || '') !== f.secretParams.trim()
+      || (cfg.targetFile || '') !== f.targetFile.trim()
+      || (cfg.targetUser || '') !== f.targetUser.trim()
+      || !!cfg.insecure !== !!f.insecure) {
+      await window.desk.invoke('vaultConfig', f)
     }
     await window.desk.invoke('vaultLogin', { password: state.vaultPassword })
     state.vaultPassword = ''

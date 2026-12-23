@@ -191,15 +191,18 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			"cliFound": cliPath != "",
 			"cliPath":  cliPath,
 			"config": map[string]any{
-				"addr":       cfg.Addr,
-				"namespace":  cfg.Namespace,
-				"method":     cfg.Auth.Method,
-				"path":       cfg.Auth.Path,
-				"username":   cfg.Auth.Username,
-				"secretPath": cfg.Secret.Path,
-				"insecure":   cfg.TLS.Insecure,
-				"caCert":     cfg.TLS.CACert,
-				"autoUpdate": cfg.AutoUpdate,
+				"addr":         cfg.Addr,
+				"namespace":    cfg.Namespace,
+				"method":       cfg.Auth.Method,
+				"path":         cfg.Auth.Path,
+				"username":     cfg.Auth.Username,
+				"secretPath":   cfg.Secret.Path,
+				"secretParams": encodeParams(cfg.Secret.Params),
+				"targetFile":   cfg.Target.File,
+				"targetUser":   cfg.Target.User,
+				"insecure":     cfg.TLS.Insecure,
+				"caCert":       cfg.TLS.CACert,
+				"autoUpdate":   cfg.AutoUpdate,
 			},
 			"autoWindowMinutes": int(autoRefreshWindow.Minutes()),
 		}
@@ -229,15 +232,18 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 	case "vaultConfig":
 		if len(args) > 0 {
 			var input struct {
-				Addr       *string `json:"addr"`
-				Namespace  *string `json:"namespace"`
-				Method     *string `json:"method"`
-				Path       *string `json:"path"`
-				Username   *string `json:"username"`
-				SecretPath *string `json:"secretPath"`
-				Insecure   *bool   `json:"insecure"`
-				CACert     *string `json:"caCert"`
-				AutoUpdate *bool   `json:"autoUpdate"`
+				Addr         *string `json:"addr"`
+				Namespace    *string `json:"namespace"`
+				Method       *string `json:"method"`
+				Path         *string `json:"path"`
+				Username     *string `json:"username"`
+				SecretPath   *string `json:"secretPath"`
+				SecretParams *string `json:"secretParams"`
+				TargetFile   *string `json:"targetFile"`
+				TargetUser   *string `json:"targetUser"`
+				Insecure     *bool   `json:"insecure"`
+				CACert       *string `json:"caCert"`
+				AutoUpdate   *bool   `json:"autoUpdate"`
 			}
 			if err := json.Unmarshal(args[0], &input); err != nil {
 				return nil, errors.New("参数格式无效")
@@ -261,6 +267,15 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			if input.SecretPath != nil {
 				cfg.Secret.Path = strings.TrimSpace(*input.SecretPath)
 			}
+			if input.SecretParams != nil {
+				cfg.Secret.Params = parseParams(*input.SecretParams)
+			}
+			if input.TargetFile != nil {
+				cfg.Target.File = strings.TrimSpace(*input.TargetFile)
+			}
+			if input.TargetUser != nil {
+				cfg.Target.User = strings.TrimSpace(*input.TargetUser)
+			}
 			if input.Insecure != nil {
 				cfg.TLS.Insecure = *input.Insecure
 			}
@@ -282,15 +297,18 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 		}
 		cfg := currentVaultConfig()
 		return map[string]any{
-			"addr":       cfg.Addr,
-			"namespace":  cfg.Namespace,
-			"method":     cfg.Auth.Method,
-			"path":       cfg.Auth.Path,
-			"username":   cfg.Auth.Username,
-			"secretPath": cfg.Secret.Path,
-			"insecure":   cfg.TLS.Insecure,
-			"caCert":     cfg.TLS.CACert,
-			"autoUpdate": cfg.AutoUpdate,
+			"addr":         cfg.Addr,
+			"namespace":    cfg.Namespace,
+			"method":       cfg.Auth.Method,
+			"path":         cfg.Auth.Path,
+			"username":     cfg.Auth.Username,
+			"secretPath":   cfg.Secret.Path,
+			"secretParams": encodeParams(cfg.Secret.Params),
+			"targetFile":   cfg.Target.File,
+			"targetUser":   cfg.Target.User,
+			"insecure":     cfg.TLS.Insecure,
+			"caCert":       cfg.TLS.CACert,
+			"autoUpdate":   cfg.AutoUpdate,
 		}, nil
 
 	case "vaultLogin":

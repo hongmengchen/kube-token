@@ -1,7 +1,7 @@
 {
   "id": "kube-token",
   "name": "Kube Token",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "protocol": 2,
   "engines": { "harnessDesk": "^2.0.0" },
   "platforms": ["win32-x64"],
