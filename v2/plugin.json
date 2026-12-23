@@ -1,15 +1,17 @@
 {
   "id": "kube-token",
   "name": "Kube Token",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "protocol": 2,
   "engines": { "harnessDesk": "^2.0.0" },
   "platforms": ["win32-x64"],
   "entries": {
+    "gui": "ui/index.html",
+    "service": { "runtime": "native", "file": "kube-token.exe", "args": ["hd-service"] },
     "cli": { "runtime": "native", "file": "kube-token.exe" },
     "tui": { "runtime": "native", "file": "kube-token.exe" }
   },
-  "methods": [],
+  "methods": ["list", "setToken", "verify", "doctor", "logout"],
   "permissions": [],
   "contributes": { "label": "Kube 凭据", "background": true }
 }

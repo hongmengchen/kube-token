@@ -42,6 +42,9 @@ func usage() {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "hd-service" {
+		os.Exit(runHDService(os.Stdin, os.Stdout))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--hd-check-v2" {
 		if err := writeHDCheck(os.Stdout, hdCheck()); err != nil {
 			os.Exit(2)
