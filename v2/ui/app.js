@@ -70,24 +70,7 @@ function updateCountdowns() {
   }
 }
 
-function el(tag, attrs, ...children) {
-  const node = document.createElement(tag)
-  if (tag === 'button') node.type = 'button'
-  if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v === undefined || v === null || v === false) continue
-      if (k === 'class') node.className = v
-      else if (k.startsWith('on')) node.addEventListener(k.slice(2).toLowerCase(), v)
-      else if (k === 'checked' || k === 'disabled') node[k] = !!v
-      else node.setAttribute(k, v === true ? '' : String(v))
-    }
-  }
-  for (const child of children.flat()) {
-    if (child === null || child === undefined || child === false) continue
-    node.append(typeof child === 'string' ? document.createTextNode(child) : child)
-  }
-  return node
-}
+const { el, badge, notice } = window.credentialUI
 
 function render() {
   const busy = !!state.busy
@@ -109,7 +92,7 @@ function render() {
         el('button', { disabled: busy, onClick: load }, state.busy === 'load' ? '刷新中…' : '刷新')
       )
     ),
-    state.notice ? el('div', { class: 'notice ' + state.notice.kind, role: 'status' }, state.notice.text) : null,
+    notice(state.notice),
     state.errors.length ? el('div', { class: 'notice warn' }, '部分文件读取失败：' + state.errors.join('；')) : null,
 
     el('section', { class: 'card' },
@@ -255,7 +238,7 @@ function render() {
         }),
         el('button', { type: 'button', class: 'primary', disabled: busy, onClick: onVaultLogin }, state.busy === 'vlogin' ? '登录中…' : '登录 Vault')
       ) : null,
-      state.vaultNotice ? el('div', { class: 'notice ' + state.vaultNotice.kind, role: 'status', style: 'margin:10px 0 0' }, state.vaultNotice.text) : null
+      notice(state.vaultNotice, 'margin:10px 0 0')
     ),
 
     el('section', { class: 'card' },
@@ -273,7 +256,7 @@ function render() {
               el('div', { class: 'item-main' },
                 el('div', { class: 'item-title' },
                   el('span', { class: 'mono' }, e.user),
-                  e.isCurrent ? el('span', { class: 'badge ok' }, '当前') : null,
+                  e.isCurrent ? badge('ok', '当前') : null,
                   e.hasExec ? el('span', { class: 'badge' }, 'exec') : null
                 ),
                 el('div', { class: 'item-sub mono' }, [e.cluster || e.server || '', e.file].filter(Boolean).join(' · ')),
