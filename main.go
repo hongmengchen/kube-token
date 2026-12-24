@@ -13,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "2.0.0-beta.4"
+var version = "2.0.10"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
@@ -23,7 +23,8 @@ func usage() {
   kube-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   kube-token                        打开 TUI
   kube-token list                   列出扫描到的 user（同 -list）
-  kube-token refresh [--force]      免密从 Vault 换 token（到期前；可放 cron/launchd）
+  kube-token refresh [--force | --if-expiring]  免密从 Vault 换 token
+  kube-token schedule install|remove|status   管理当前用户的 Windows 定时刷新
   kube-token doctor                 检查 Vault 连接，不登录或写入凭据
   kube-token logout                 忘掉本机保存的 Vault 登录
   kube-token skill                  把 agent skill 装到 ~/.claude/skills（旧版本会覆盖）
@@ -64,7 +65,7 @@ func main() {
 		switch os.Args[1] {
 		case "upgrade", "update":
 			os.Exit(runUpgrade(os.Args[2:]))
-		case "version":
+		case "version", "--version":
 			fmt.Printf("kube-token %s\n", version)
 			return
 		case "list":
@@ -73,6 +74,8 @@ func main() {
 			return
 		case "refresh":
 			os.Exit(runRefresh(os.Args[2:]))
+		case "schedule":
+			os.Exit(runSchedule(os.Args[2:]))
 		case "doctor":
 			os.Exit(runDoctor())
 		case "logout":
@@ -266,10 +269,19 @@ func autoDue(e Entry, now time.Time) bool {
 func runRefresh(args []string) int {
 	fs := flag.NewFlagSet("refresh", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	var force bool
+	var force, ifExpiring bool
+	fs.BoolVar(&ifExpiring, "if-expiring", false, "仅在启用自动刷新且目标即将到期时尝试")
 	fs.BoolVar(&force, "force", false, "还没到期也换新")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+
+	if fs.NArg() != 0 || (force && ifExpiring) {
+		fs.Usage()
+		return 2
+	}
+	if ifExpiring {
+		return runAutoRefresh()
 	}
 
 	cfg, err := loadVaultConfig()

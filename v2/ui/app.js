@@ -19,13 +19,60 @@ const state = {
     targetFile: '', targetUser: '', insecure: false, autoUpdate: false
   },
   vaultPassword: '',
-  lastAutoAttempt: 0,
+  scheduleInstalled: null,
+  autoRefresh: null,
+  presetName: '',
+  deletePreset: false,
+  expiryBadges: new Map(),
 }
 
-const keyOf = e => e.file + '::' + e.user
+const keyOf = e => JSON.stringify([e.file, e.user])
+const minute = 60000
+
+function updateCountdowns() {
+  const now = Date.now()
+  const warning = (state.vault?.autoWindowMinutes || 10) * minute
+  let expired = 0
+  for (const entry of state.entries) {
+    const badge = state.expiryBadges.get(keyOf(entry))
+    if (!badge) continue
+    const left = entry.expiresAt - now
+    let tone = entry.hasToken ? 'ok' : ''
+    let label = entry.expiryLabel || (entry.hasToken ? '已设置' : '无 Token')
+    if (entry.expiresAt && left <= 0) {
+      expired++
+      tone = 'err'
+      label = '已过期'
+    } else if (entry.expiresAt) {
+      tone = left <= warning ? 'warn' : 'ok'
+      if (left >= 1440 * minute) label = Math.floor(left / (1440 * minute)) + ' 天后过期'
+      else if (left >= 60 * minute) label = Math.floor(left / (60 * minute)) + ' 小时后过期'
+      else label = Math.ceil(left / minute) + ' 分钟后过期'
+    }
+    badge.className = 'badge expiry ' + tone
+    badge.textContent = label
+    badge.title = entry.expiresAt ? new Date(entry.expiresAt).toLocaleString() : ''
+  }
+  const summary = root.querySelector('#entry-summary')
+  if (summary) {
+    summary.className = 'badge ' + (expired ? 'err' : state.entries.length ? 'ok' : '')
+    summary.lastElementChild.textContent = expired ? expired + ' 个已过期' : state.entries.length + ' 个用户条目'
+  }
+  const status = root.querySelector('#auto-refresh-result')
+  if (status) {
+    const result = state.autoRefresh
+    const date = time => new Date(time).toLocaleString()
+    status.textContent = result?.lastRunAt ? '上次尝试 ' + date(result.lastRunAt) + ' · ' + result.lastMessage : '暂无自动刷新记录'
+    if (result?.lastSuccessAt && result.lastSuccessAt !== result.lastRunAt) {
+      status.append(' · 上次成功 ' + date(result.lastSuccessAt))
+    }
+    status.classList.toggle('failed', result?.lastStatus === 'failed')
+  }
+}
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag)
+  if (tag === 'button') node.type = 'button'
   if (attrs) {
     for (const [k, v] of Object.entries(attrs)) {
       if (v === undefined || v === null || v === false) continue
@@ -45,7 +92,7 @@ function el(tag, attrs, ...children) {
 function render() {
   const busy = !!state.busy
   const selected = state.entries.find(e => keyOf(e) === state.selectedKey) || null
-  const expiredCount = state.entries.filter(e => e.expired).length
+  state.expiryBadges.clear()
   const v = state.vault
   const loggedIn = !!v?.session?.loggedIn
 
@@ -54,10 +101,7 @@ function render() {
       el('div', { class: 'head-title' },
         el('h1', null, 'Kube Token'),
         state.version ? el('span', { class: 'version' }, 'v' + state.version) : null,
-        el('span', { class: 'badge ' + (expiredCount ? 'err' : state.entries.length ? 'ok' : '') },
-          el('span', { class: 'dot' }),
-          expiredCount ? `${expiredCount} 个已过期` : `${state.entries.length} 个用户条目`
-        )
+        el('span', { id: 'entry-summary', class: 'badge' }, el('span', { class: 'dot' }), el('span'))
       ),
       el('div', { class: 'actions' },
         el('button', { disabled: busy, onClick: runDoctor }, state.busy === 'doctor' ? '检查中…' : 'Vault 检查'),
@@ -99,10 +143,24 @@ function render() {
             disabled: busy,
             onChange: e => onToggleAutoUpdate(e.target.checked)
           }),
-          `过期前自动刷新（提前 ${v?.autoWindowMinutes || 10} 分钟或已过期时自动从 Vault 替换选中条目）`
-        )
+          '启用过期前自动刷新'
+        ),
+        state.scheduleInstalled !== null ? el('button', {
+          type: 'button', disabled: busy,
+          onClick: () => onSchedule(state.scheduleInstalled ? 'remove' : 'install')
+        }, state.scheduleInstalled ? '移除定时任务' : '安装定时任务') : null
       ),
-      state.showVaultCfg ? el('div', { style: 'margin-bottom:12px' },
+      el('p', { class: 'muted auto-status' }, state.scheduleInstalled
+        ? '当前用户登录时，每分钟检查配置的目标。提前 ' + (v?.autoWindowMinutes || 10) + ' 分钟刷新。'
+        : '启用后需安装 Windows 定时任务，才能在 HD 关闭时刷新。'),
+      el('p', { id: 'auto-refresh-result', class: 'muted auto-status' }),
+      state.showVaultCfg ? el('div', {
+        style: 'margin:12px 0',
+        onKeydown: e => {
+          if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.id !== 'v-preset-name') onSaveVaultCfg(e)
+        }
+      },
+        renderPresets(v, busy),
         el('div', { class: 'field' },
           el('label', { for: 'v-addr' }, 'Vault 地址'),
           el('input', {
@@ -173,7 +231,7 @@ function render() {
           el('div', { class: 'field' },
             el('label', { for: 'v-tuser' }, '目标 user（留空=当前 context 的 user）'),
             el('input', {
-              id: 'v-tuser', class: 'input mono', type: 'text', placeholder: '留空跟随当前选中条目',
+              id: 'v-tuser', class: 'input mono', type: 'text', placeholder: '留空使用当前 context',
               value: state.vaultForm.targetUser, disabled: busy,
               onInput: e => { state.vaultForm.targetUser = e.target.value }
             })
@@ -205,7 +263,8 @@ function render() {
       state.entries.length === 0
         ? el('p', { class: 'muted' }, state.busy === 'load' ? '正在扫描本机 kubeconfig…' : '未扫描到可用条目。')
         : el('div', { class: 'list' }, state.entries.map(e => {
-            const badgeCls = e.expired ? 'err' : e.hasToken ? (e.soon ? 'warn' : 'ok') : ''
+            const expiryBadge = el('span', { class: 'badge expiry' })
+            state.expiryBadges.set(keyOf(e), expiryBadge)
             return el('button', {
               type: 'button',
               class: 'item' + (keyOf(e) === state.selectedKey ? ' selected' : ''),
@@ -220,7 +279,7 @@ function render() {
                 el('div', { class: 'item-sub mono' }, [e.cluster || e.server || '', e.file].filter(Boolean).join(' · ')),
                 e.tokenMasked ? el('div', { class: 'item-sub mono' }, 'Token: ' + e.tokenMasked) : null
               ),
-              el('span', { class: 'badge ' + badgeCls }, e.expiryLabel || (e.hasToken ? '已设置' : '无 Token'))
+              expiryBadge
             )
           }))
     ),
@@ -254,6 +313,36 @@ function render() {
     ) : null
   )
   root.replaceChildren(view)
+  updateCountdowns()
+}
+
+function renderPresets(vault, busy) {
+  const active = vault?.activePreset || ''
+  return el('div', { class: 'preset-controls' },
+    el('div', { class: 'field' },
+      el('label', { for: 'v-preset' }, 'Vault 预设'),
+      el('select', { id: 'v-preset', class: 'input', disabled: busy, onChange: e => onPreset('apply', e.target.value) },
+        el('option', { value: '', selected: !active, disabled: true }, '选择预设'),
+        (vault?.presets || []).map(p => el('option', { value: p.name, selected: p.name === active }, p.name))
+      )
+    ),
+    el('div', { class: 'field' },
+      el('label', { for: 'v-preset-name' }, '预设名称'),
+      el('input', {
+        id: 'v-preset-name', class: 'input', type: 'text', maxlength: 40, disabled: busy,
+        value: state.presetName, onInput: e => { state.presetName = e.target.value },
+        onKeydown: e => { if (e.key === 'Enter' && !e.isComposing) onPreset('save') }
+      })
+    ),
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', disabled: busy, onClick: () => onPreset('save') }, '保存为预设'),
+      el('button', { type: 'button', disabled: busy || !active, onClick: () => onPreset('rename', active) }, '重命名预设'),
+      state.deletePreset
+        ? [el('button', { type: 'button', class: 'danger', disabled: busy, onClick: () => onPreset('delete', active) }, '确认删除预设'),
+          el('button', { type: 'button', disabled: busy, onClick: () => { state.deletePreset = false; render() } }, '取消')]
+        : el('button', { type: 'button', disabled: busy || !active, onClick: () => { state.deletePreset = true; render() } }, '删除预设')
+    )
+  )
 }
 
 function setNotice(kind, text) {
@@ -279,6 +368,7 @@ async function loadVault() {
         insecure: !!v.config.insecure,
         autoUpdate: !!v.config.autoUpdate,
       }
+      state.presetName = v.activePreset || ''
       if (!v.config.addr) state.showVaultCfg = true
     }
   } catch (e) {
@@ -298,7 +388,7 @@ async function load() {
       const cur = state.entries.find(e => e.isCurrent) || state.entries[0]
       state.selectedKey = cur ? keyOf(cur) : ''
     }
-    await loadVault()
+    await Promise.all([loadVault(), loadBackground(true)])
   } catch (e) {
     setNotice('err', '扫描 kubeconfig 失败：' + (e?.message || e))
     return
@@ -310,7 +400,7 @@ async function load() {
 
 async function onSaveVaultCfg(e) {
   e?.preventDefault?.()
-  if (!state.vaultForm.addr.trim()) return setVaultNotice('warn', '请填写 Vault 地址')
+  if (state.busy) return
   state.busy = 'vcfg'
   state.vaultNotice = { kind: 'warn', text: '正在保存配置并检查 Vault 连接…' }
   render()
@@ -367,7 +457,7 @@ async function onVaultLogin(e) {
     state.vaultPassword = ''
     state.showVaultCfg = false
     await loadVault()
-    setVaultNotice('ok', 'Vault 登录成功' + (state.vault?.session?.displayName ? ' · ' + state.vault.session.displayName : '（已通过官方 vault CLI 保存会话）'))
+    setVaultNotice('ok', 'Vault 登录成功' + (state.vault?.session?.displayName ? ' · ' + state.vault.session.displayName : ''))
   } catch (err) {
     setVaultNotice('err', 'Vault 登录失败：' + (err?.message || err))
   } finally {
@@ -384,7 +474,6 @@ async function onToggleAutoUpdate(enabled) {
     await window.desk.invoke('vaultConfig', { autoUpdate: enabled })
     await loadVault()
     setVaultNotice('ok', enabled ? `已开启过期前自动刷新（提前 ${state.vault?.autoWindowMinutes || 10} 分钟）` : '已关闭自动刷新')
-    if (enabled) maybeAutoRefresh()
   } catch (err) {
     state.vaultForm.autoUpdate = !enabled
     setVaultNotice('err', '保存自动刷新开关失败：' + (err?.message || err))
@@ -394,7 +483,7 @@ async function onToggleAutoUpdate(enabled) {
   }
 }
 
-async function runVaultRefresh(entry, isAuto = false) {
+async function runVaultRefresh(entry) {
   if (!entry) {
     entry = state.entries.find(e => keyOf(e) === state.selectedKey) || state.entries.find(e => e.isCurrent) || state.entries[0]
   }
@@ -408,7 +497,7 @@ async function runVaultRefresh(entry, isAuto = false) {
     return setVaultNotice('warn', '请先在「配置 Vault」中填写密钥路径（secretPath），例如 kubernetes/creds/xxx')
   }
   state.busy = 'vrefresh'
-  state.vaultNotice = { kind: 'warn', text: (isAuto ? '自动刷新中：' : '正在从 Vault 刷新 ') + entry.user + ' …' }
+  state.vaultNotice = { kind: 'warn', text: '正在从 Vault 刷新 ' + entry.user + ' …' }
   render()
   try {
     const r = await window.desk.invoke('vaultRefresh', {
@@ -418,25 +507,74 @@ async function runVaultRefresh(entry, isAuto = false) {
     })
     await load()
     const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-    setVaultNotice('ok', `${isAuto ? '已自动刷新' : '已刷新'} ${entry.user}（${time}）` + (r.verified ? ' · ' + r.verified : ' · 未联网验证'))
+    setVaultNotice('ok', `已刷新 ${entry.user}（${time}）` + (r.verified ? ' · ' + r.verified : ' · 未联网验证'))
   } catch (err) {
-    setVaultNotice('err', (isAuto ? '自动刷新失败：' : 'Vault 刷新失败：') + (err?.message || err))
+    setVaultNotice('err', 'Vault 刷新失败：' + (err?.message || err))
   } finally {
     state.busy = ''
     render()
   }
 }
 
-function maybeAutoRefresh() {
-  if (state.busy || !state.vault?.config?.autoUpdate) return
-  if (!state.vault?.session?.loggedIn || !state.vault?.config?.secretPath) return
-  const target = state.entries.find(e => keyOf(e) === state.selectedKey) || state.entries.find(e => e.isCurrent) || state.entries[0]
-  if (!target) return
-  if (!target.expired && !target.soon && target.hasToken) return
-  // Throttle auto attempts to once every 2 minutes to avoid hammering Vault on errors.
-  if (Date.now() - state.lastAutoAttempt < 120000) return
-  state.lastAutoAttempt = Date.now()
-  void runVaultRefresh(target, true)
+async function loadBackground(includeSchedule = false) {
+  const [status, schedule] = await Promise.allSettled([
+    window.desk.invoke('autoRefreshStatus'),
+    includeSchedule ? window.desk.invoke('refreshSchedule', 'status') : Promise.resolve(null)
+  ])
+  if (schedule.status === 'fulfilled' && schedule.value) state.scheduleInstalled = schedule.value.installed
+  if (status.status === 'fulfilled' && (includeSchedule || !state.busy)) {
+    if (!includeSchedule && status.value.lastRunAt !== state.autoRefresh?.lastRunAt) {
+      try {
+        const data = await window.desk.invoke('list')
+        if (state.busy) return
+        const previous = state.entries.map(keyOf)
+        state.entries = data.entries || []
+        if (previous.length !== state.entries.length || previous.some((key, index) => key !== keyOf(state.entries[index]))) render()
+      } catch {
+        // Keep the last scan and retry on the next tick.
+        return
+      }
+    }
+    state.autoRefresh = status.value
+  }
+  updateCountdowns()
+}
+
+async function onSchedule(action) {
+  state.busy = 'schedule'
+  render()
+  try {
+    const schedule = await window.desk.invoke('refreshSchedule', action)
+    state.scheduleInstalled = schedule.installed
+    setVaultNotice('ok', schedule.installed ? '已安装 Windows 定时刷新' : '已移除 Windows 定时刷新')
+  } catch (err) {
+    setVaultNotice('err', '定时任务操作失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
+async function onPreset(action, name) {
+  if (state.busy || (action !== 'save' && !name)) return
+  const newName = state.presetName.trim()
+  if (['save', 'rename'].includes(action) && !newName) return setVaultNotice('warn', '请输入预设名称')
+  state.busy = 'preset'
+  state.deletePreset = false
+  render()
+  try {
+    await window.desk.invoke('vaultPresets', {
+      action, name: action === 'save' ? newName : name, newName, preset: state.vaultForm
+    })
+    if (action === 'apply' || action === 'save') state.vaultPassword = ''
+    await loadVault()
+    setVaultNotice('ok', { apply: '已应用预设', save: '已保存预设', rename: '已重命名预设', delete: '已删除预设' }[action])
+  } catch (err) {
+    setVaultNotice('err', '预设操作失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
 }
 
 async function onSubmit(e, entry) {
@@ -494,7 +632,6 @@ async function runDoctor() {
 }
 
 async function runLogout() {
-  if (!window.confirm('确定退出 Vault 登录并清除 ~/.vault-token？kubeconfig 不会受影响。')) return
   state.busy = 'logout'
   render()
   try {
@@ -509,5 +646,11 @@ async function runLogout() {
   }
 }
 
-load().then(() => maybeAutoRefresh())
-setInterval(() => maybeAutoRefresh(), 60000)
+void load()
+setInterval(() => {
+  updateCountdowns()
+  if (!state.busy && !document.hidden) void loadBackground()
+}, minute)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !state.busy) void loadBackground()
+})

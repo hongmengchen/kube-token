@@ -16,11 +16,18 @@ func TestHD2NativeManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	var m struct {
-		ID, Name, Version    string
-		Protocol             int
-		Engines              struct{ HarnessDesk string }
-		Platforms            []string
-		Entries              map[string]struct{ Runtime, File string }
+		ID, Name, Version string
+		Protocol          int
+		Engines           struct{ HarnessDesk string }
+		Platforms         []string
+		Entries           struct {
+			GUI     string
+			Service struct {
+				Runtime, File string
+				Args          []string
+			}
+			CLI, TUI struct{ Runtime, File string }
+		}
 		Methods, Permissions []string
 		Contributes          struct {
 			Label      string
@@ -31,16 +38,18 @@ func TestHD2NativeManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.ID != toolID || m.Name == "" || m.Protocol != 2 || !regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`).MatchString(m.Version) || m.Engines.HarnessDesk != "^2.0.0" ||
-		len(m.Platforms) != 1 || m.Platforms[0] != "win32-x64" || len(m.Entries) != 2 ||
-		m.Methods == nil || len(m.Methods) != 0 || m.Permissions == nil || len(m.Permissions) != 0 ||
+		len(m.Platforms) != 1 || m.Platforms[0] != "win32-x64" || m.Entries.GUI != "ui/index.html" ||
+		len(m.Methods) == 0 || m.Permissions == nil || len(m.Permissions) != 0 ||
 		m.Contributes.Label == "" || !m.Contributes.Background {
 		t.Fatal("invalid HD 2 manifest")
 	}
-	for _, key := range []string{"cli", "tui"} {
-		e := m.Entries[key]
-		if e.Runtime != "native" || e.File != toolID+".exe" {
+	for key, entry := range map[string]struct{ Runtime, File string }{"cli": m.Entries.CLI, "tui": m.Entries.TUI} {
+		if entry.Runtime != "native" || entry.File != toolID+".exe" {
 			t.Fatalf("invalid %s", key)
 		}
+	}
+	if service := m.Entries.Service; service.Runtime != "native" || service.File != toolID+".exe" || len(service.Args) != 1 || service.Args[0] != "hd-service" {
+		t.Fatal("invalid service")
 	}
 }
 

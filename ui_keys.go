@@ -394,6 +394,7 @@ func (m *model) saveConfigFromForm() {
 		cfg.LoginTimeout = old.LoginTimeout
 		cfg.TLS = old.TLS
 		cfg.AutoUpdate = old.AutoUpdate
+		inheritPresets(cfg, old)
 	}
 	normalizeVaultConfig(cfg)
 

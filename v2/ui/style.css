@@ -43,6 +43,10 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); f
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.err { background: var(--err-bg); color: var(--err); }
+.badge.expiry { inline-size: 118px; block-size: 24px; flex: 0 0 118px; justify-content: center; font-variant-numeric: tabular-nums; }
+.auto-status { margin: 4px 0; font-variant-numeric: tabular-nums; }
+.auto-status.failed { color: var(--err); }
+.preset-controls { border-block-end: 1px solid var(--border); padding-block-end: 10px; margin-block-end: 12px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
 .card h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }

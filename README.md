@@ -44,7 +44,7 @@ hd run kube-token --tui
 hd run kube-token --json -- --version
 ```
 
-HD 插件包与独立版复用同一份 Windows 可执行文件。校验程序和查看使用说明不读取凭据。读取 ~/.kube 下的配置。HD 不转发自定义 KUBECONFIG 环境变量。在终端中确认的修改会影响共用配置。HD 入口不执行自动换新，由插件中心管理版本。卸载插件保留用户配置。请勿在参数中传递凭据。
+HD 插件包与独立版复用同一份 Windows 可执行文件。校验程序和查看使用说明不读取凭据。在 HD 终端中确认的修改会影响共用 kubeconfig。卸载插件保留用户配置。请勿在参数中传递凭据。
 
 ## Harness Terminal 插件
 
@@ -235,6 +235,20 @@ LDAP 登录默认最多等待 2 分钟。其他密码登录、续期、令牌签
 4. 密码只在登录那一次用，不落盘；换到的 Vault client token（不是密码）存到本机 `session.json`（`0600`），之后 `v` 和自动更新都直接用它，快到期时先 `renew-self` 续期
 
 登录失败会显示请求阶段和脱敏后的错误（比如 `invalid username or password`），密码输错不会有副作用。token 已经取到但文件写入失败时，回退到列表重来即可。
+
+### Windows 定时刷新
+
+在 HD 插件中登录 Vault，打开「启用过期前自动刷新」，再点击「安装定时任务」。独立命令也可管理同一个任务。
+
+```powershell
+kube-token schedule install
+kube-token schedule status
+kube-token schedule remove
+```
+
+当前 Windows 用户登录时，任务每分钟运行 `kube-token refresh --if-expiring`。它按配置的目标查找已过期或 10 分钟内到期的凭据，失败后等两分钟再试。HD 面板显示上次尝试、成功时间和失败原因。任务不保存 Windows 密码。升级 kube-token 后重新安装定时任务，即可更新任务使用的程序副本。
+
+Vault 预设仅保存表单配置。HD 将登录绑定到 Vault 地址、命名空间和认证身份，切换到其他身份后需要登录。旧版 HD 如果用 `~/.vault-token` 存储登录，升级后请在 HD 中重新登录一次。
 
 ### 自动更新（免密）
 

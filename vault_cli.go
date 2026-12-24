@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-func findVaultCLI() string {
+// findVaultCLI 留成变量，测试里可以替换
+var findVaultCLI = lookupVaultCLI
+
+func lookupVaultCLI() string {
 	if p, err := exec.LookPath("vault"); err == nil {
 		return p
 	}
@@ -39,13 +42,21 @@ func findVaultCLI() string {
 	return ""
 }
 
-func runVaultCLI(ctx context.Context, cfg *vaultConfig, stdin string, args ...string) ([]byte, []byte, int, error) {
+func runVaultCLI(ctx context.Context, cfg *vaultConfig, stdin, token string, args ...string) ([]byte, []byte, int, error) {
 	exe := findVaultCLI()
 	if exe == "" {
 		return nil, nil, -1, errors.New("未找到官方 vault CLI")
 	}
 	cmd := exec.CommandContext(ctx, exe, args...)
-	env := os.Environ()
+	env := append(os.Environ(), "VAULT_TOKEN="+token)
+	if token == "" {
+		home, err := os.MkdirTemp("", "kube-token-vault-*")
+		if err != nil {
+			return nil, nil, -1, err
+		}
+		defer os.RemoveAll(home)
+		env = append(env, "HOME="+home, "USERPROFILE="+home, "VAULT_CONFIG_PATH="+filepath.Join(home, ".vault"))
+	}
 	if cfg != nil {
 		if cfg.Addr != "" {
 			env = append(env, "VAULT_ADDR="+cfg.Addr)
@@ -97,7 +108,7 @@ func vaultStatusCLI(cfg *vaultConfig) vaultCLIHealth {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	start := time.Now()
-	out, stderr, code, err := runVaultCLI(ctx, cfg, "", "status", "-format=json")
+	out, stderr, code, err := runVaultCLI(ctx, cfg, "", "", "status", "-format=json")
 	if err != nil {
 		return vaultCLIHealth{Message: err.Error()}
 	}
@@ -148,18 +159,22 @@ func vaultLookupCLI(cfg *vaultConfig) vaultCLISession {
 	if cfg == nil || strings.TrimSpace(cfg.Addr) == "" {
 		return vaultCLISession{}
 	}
+	session := loadVaultSession(cfg)
+	if session == nil {
+		return vaultCLISession{Error: "请为此 Vault 预设登录"}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	out, stderr, code, err := runVaultCLI(ctx, cfg, "", "token", "lookup", "-format=json")
+	return vaultLookupWithToken(ctx, cfg, session.Token)
+}
+
+func vaultLookupWithToken(ctx context.Context, cfg *vaultConfig, token string) vaultCLISession {
+	out, _, code, err := runVaultCLI(ctx, cfg, "", token, "token", "lookup", "-format=json")
 	if err != nil {
 		return vaultCLISession{Error: err.Error()}
 	}
 	if code != 0 {
-		msg := strings.TrimSpace(string(stderr))
-		if msg == "" {
-			msg = "当前未登录 Vault 或 token 已失效"
-		}
-		return vaultCLISession{Error: msg}
+		return vaultCLISession{Error: "当前未登录 Vault 或令牌已失效"}
 	}
 	var payload struct {
 		Data struct {
@@ -207,16 +222,12 @@ func vaultLoginCLI(cfg *vaultConfig, password string) (vaultCLISession, error) {
 		}
 		loginPath := fmt.Sprintf("auth/%s/login/%s", strings.Trim(authPath, "/"), strings.TrimSpace(cfg.Auth.Username))
 		// Pass password via stdin so it never appears in process args or shell history.
-		out, stderr, code, err := runVaultCLI(ctx, cfg, password, "write", "-format=json", loginPath, "password=-")
+		out, _, code, err := runVaultCLI(ctx, cfg, password, "", "write", "-format=json", loginPath, "password=-")
 		if err != nil {
 			return vaultCLISession{}, err
 		}
 		if code != 0 {
-			msg := strings.TrimSpace(string(stderr))
-			if msg == "" {
-				msg = fmt.Sprintf("Vault 登录失败（退出码 %d）", code)
-			}
-			return vaultCLISession{}, errors.New(msg)
+			return vaultCLISession{}, fmt.Errorf("Vault 登录失败（退出码 %d）", code)
 		}
 		var payload struct {
 			Auth struct {
@@ -229,30 +240,33 @@ func vaultLoginCLI(cfg *vaultConfig, password string) (vaultCLISession, error) {
 		clientToken = strings.TrimSpace(payload.Auth.ClientToken)
 	}
 
-	// Store token via the official vault CLI token helper (~/.vault-token).
-	_, stderr, code, err := runVaultCLI(ctx, cfg, clientToken, "login", "-no-print", "-")
-	if err != nil {
-		return vaultCLISession{}, err
+	// Bind the session to its Vault address and identity before allowing a preset switch.
+	details := vaultLookupWithToken(ctx, cfg, clientToken)
+	if !details.LoggedIn {
+		return vaultCLISession{}, errors.New(details.Error)
 	}
-	if code != 0 {
-		msg := strings.TrimSpace(string(stderr))
-		if msg == "" {
-			msg = fmt.Sprintf("保存 Vault 登录状态失败（退出码 %d）", code)
-		}
-		return vaultCLISession{}, errors.New(msg)
-	}
-	return vaultLookupCLI(cfg), nil
+	expires, _ := time.Parse(time.RFC3339, details.ExpireTime)
+	_, err := saveVaultSession(cfg, vaultSession{Token: clientToken, ExpiresAt: expires, Renewable: details.Renewable})
+	return details, err
 }
 
 func vaultFetchTokenCLI(cfg *vaultConfig) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return vaultFetchTokenCLIContext(ctx, cfg)
+}
+
+func vaultFetchTokenCLIContext(ctx context.Context, cfg *vaultConfig) (string, error) {
 	if cfg == nil || strings.TrimSpace(cfg.Addr) == "" {
 		return "", errors.New("请先配置 Vault 地址")
 	}
 	if strings.TrimSpace(cfg.Secret.Path) == "" {
 		return "", errors.New("请先配置 Vault 密钥路径（secret.path）")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ck := loadVaultSession(cfg)
+	if ck == nil {
+		return "", errNoVaultSession
+	}
 	var args []string
 	if len(cfg.Secret.Params) > 0 {
 		args = append(args, "write", "-format=json", cfg.Secret.Path)
@@ -262,16 +276,12 @@ func vaultFetchTokenCLI(cfg *vaultConfig) (string, error) {
 	} else {
 		args = append(args, "read", "-format=json", cfg.Secret.Path)
 	}
-	out, stderr, code, err := runVaultCLI(ctx, cfg, "", args...)
+	out, _, code, err := runVaultCLI(ctx, cfg, "", ck.Token, args...)
 	if err != nil {
 		return "", err
 	}
 	if code != 0 {
-		msg := strings.TrimSpace(string(stderr))
-		if msg == "" {
-			msg = fmt.Sprintf("从 Vault 读取凭据失败（退出码 %d）", code)
-		}
-		return "", errors.New(msg)
+		return "", fmt.Errorf("从 Vault 读取凭据失败（退出码 %d），请检查登录和权限", code)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(out, &payload); err != nil {

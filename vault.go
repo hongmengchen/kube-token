@@ -33,6 +33,10 @@ type vaultConfig struct {
 	// AutoUpdate 打开后，token 快过期时自动从 Vault 换新（TUI 里按 a 切换）
 	AutoUpdate   bool          `yaml:"auto_update,omitempty"`
 	LoginTimeout time.Duration `yaml:"login_timeout,omitempty"`
+	// Presets 是命名的 Vault 配置预设（不含密码/token）；顶层字段仍是当前生效的配置，
+	// ActivePreset 记录它来自哪个预设。
+	Presets      []vaultPreset `yaml:"presets"`
+	ActivePreset string        `yaml:"active_preset,omitempty"`
 }
 
 type vaultAuth struct {
@@ -101,10 +105,10 @@ func saveVaultConfig(cfg *vaultConfig) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	// 先写临时文件再改名，后台刷新循环读配置时不会读到写了一半的文件
+	if err := writeLocalState(path, data); err != nil {
 		return "", err
 	}
-	_ = os.Chmod(path, 0o600)
 	return path, nil
 }
 
@@ -120,6 +124,7 @@ func normalizeVaultConfig(cfg *vaultConfig) {
 	if cfg.Secret.Params == nil {
 		cfg.Secret.Params = map[string]string{}
 	}
+	ensurePresets(cfg)
 }
 
 func (c *vaultConfig) validate() error {

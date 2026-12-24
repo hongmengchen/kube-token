@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -83,13 +82,35 @@ func currentVaultConfig() *vaultConfig {
 	return c
 }
 
+// vaultConfigView 是给 GUI 的当前生效配置（不含任何密码或 token）
+func vaultConfigView(cfg *vaultConfig) map[string]any {
+	return map[string]any{
+		"addr":         cfg.Addr,
+		"namespace":    cfg.Namespace,
+		"method":       cfg.Auth.Method,
+		"path":         cfg.Auth.Path,
+		"username":     cfg.Auth.Username,
+		"secretPath":   cfg.Secret.Path,
+		"secretParams": encodeParams(presetParams(cfg.Secret.Params)),
+		"targetFile":   cfg.Target.File,
+		"targetUser":   cfg.Target.User,
+		"insecure":     cfg.TLS.Insecure,
+		"caCert":       cfg.TLS.CACert,
+		"autoUpdate":   cfg.AutoUpdate,
+		"activePreset": cfg.ActivePreset,
+	}
+}
+
 func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 	switch method {
 	case "list":
 		entries, scanErrs := scanEntries()
+		now := time.Now()
 		rows := make([]map[string]any, 0, len(entries))
 		for _, e := range entries {
-			expLabel, soon, expired := expiryLabel(e)
+			expLabel, _, expired := expiryLabel(e)
+			// soon：还没过期，但已进入自动刷新窗口（10 分钟）
+			soon := e.HasExp && !expired && time.Until(e.Expiry) <= autoRefreshWindow
 			masked := ""
 			if e.HasToken() {
 				masked = maskToken(e.Token)
@@ -106,8 +127,11 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 				"hasExec":     e.HasExec,
 				"isCurrent":   e.IsCurrent,
 				"expiryLabel": expLabel,
+				"hasExpiry":   e.HasExp,
+				"expiresAt":   unixMillis(e.Expiry),
 				"soon":        soon,
 				"expired":     expired,
+				"autoDue":     autoDue(e, now),
 			})
 		}
 		errStrings := make([]string, 0, len(scanErrs))
@@ -115,10 +139,33 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			errStrings = append(errStrings, err.Error())
 		}
 		return map[string]any{
-			"version": version,
-			"entries": rows,
-			"errors":  errStrings,
+			"version":           version,
+			"entries":           rows,
+			"errors":            errStrings,
+			"autoWindowMinutes": int(autoRefreshWindow.Minutes()),
+			"now":               now.UnixMilli(),
 		}, nil
+
+	case "autoRefreshStatus":
+		return readAutoRefreshState()
+
+	case "refreshSchedule":
+		var action string
+		if len(args) != 1 || json.Unmarshal(args[0], &action) != nil {
+			return nil, errors.New("缺少定时任务操作")
+		}
+		installed, err := refreshSchedule(action)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"installed": installed}, nil
+
+	case "vaultPresets":
+		var raw json.RawMessage
+		if len(args) > 0 {
+			raw = args[0]
+		}
+		return handleVaultPresets(raw)
 
 	case "setToken":
 		if len(args) == 0 {
@@ -188,22 +235,11 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 		cliPath := findVaultCLI()
 		cfg := currentVaultConfig()
 		out := map[string]any{
-			"cliFound": cliPath != "",
-			"cliPath":  cliPath,
-			"config": map[string]any{
-				"addr":         cfg.Addr,
-				"namespace":    cfg.Namespace,
-				"method":       cfg.Auth.Method,
-				"path":         cfg.Auth.Path,
-				"username":     cfg.Auth.Username,
-				"secretPath":   cfg.Secret.Path,
-				"secretParams": encodeParams(cfg.Secret.Params),
-				"targetFile":   cfg.Target.File,
-				"targetUser":   cfg.Target.User,
-				"insecure":     cfg.TLS.Insecure,
-				"caCert":       cfg.TLS.CACert,
-				"autoUpdate":   cfg.AutoUpdate,
-			},
+			"cliFound":          cliPath != "",
+			"cliPath":           cliPath,
+			"config":            vaultConfigView(cfg),
+			"presets":           presetsView(cfg)["presets"],
+			"activePreset":      cfg.ActivePreset,
 			"autoWindowMinutes": int(autoRefreshWindow.Minutes()),
 		}
 		if cliPath != "" && cfg.Addr != "" {
@@ -268,7 +304,17 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 				cfg.Secret.Path = strings.TrimSpace(*input.SecretPath)
 			}
 			if input.SecretParams != nil {
-				cfg.Secret.Params = parseParams(*input.SecretParams)
+				params := parseParams(*input.SecretParams)
+				if len(params) != len(presetParams(params)) {
+					return nil, errors.New("请求参数不能包含密码、令牌或密钥")
+				}
+				visibleParams := presetParams(cfg.Secret.Params)
+				for key, value := range cfg.Secret.Params {
+					if _, visible := visibleParams[key]; !visible {
+						params[key] = value
+					}
+				}
+				cfg.Secret.Params = params
 			}
 			if input.TargetFile != nil {
 				cfg.Target.File = strings.TrimSpace(*input.TargetFile)
@@ -291,25 +337,12 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 					return nil, err
 				}
 			}
+			syncActivePreset(cfg)
 			if _, err := saveVaultConfig(cfg); err != nil {
 				return nil, err
 			}
 		}
-		cfg := currentVaultConfig()
-		return map[string]any{
-			"addr":         cfg.Addr,
-			"namespace":    cfg.Namespace,
-			"method":       cfg.Auth.Method,
-			"path":         cfg.Auth.Path,
-			"username":     cfg.Auth.Username,
-			"secretPath":   cfg.Secret.Path,
-			"secretParams": encodeParams(cfg.Secret.Params),
-			"targetFile":   cfg.Target.File,
-			"targetUser":   cfg.Target.User,
-			"insecure":     cfg.TLS.Insecure,
-			"caCert":       cfg.TLS.CACert,
-			"autoUpdate":   cfg.AutoUpdate,
-		}, nil
+		return vaultConfigView(currentVaultConfig()), nil
 
 	case "vaultLogin":
 		if len(args) == 0 {
@@ -417,11 +450,10 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 		}, nil
 
 	case "logout":
-		_ = clearVaultSession()
-		if home, err := os.UserHomeDir(); err == nil {
-			_ = os.Remove(filepath.Join(home, ".vault-token"))
+		if err := clearVaultSession(); err != nil {
+			return nil, err
 		}
-		return map[string]any{"ok": true}, nil
+		return map[string]any{"ok": true, "loggedIn": loadVaultSession(currentVaultConfig()) != nil}, nil
 
 	default:
 		return nil, errors.New("不支持的方法: " + method)
