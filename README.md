@@ -306,7 +306,7 @@ TUI 标题栏显示当前版本和更新提示。独立二进制可按 `U` 更�
 
 - token 只在内存和你本机的 kubeconfig 里，不联网、不上报、不写日志
 - 界面上只显示掩码（头 8 位 + 尾 4 位）
-- 文件写入优先交给 `kubectl`；没有它就原地改 YAML 节点（保留注释和其它字段），原文件完整备份在旁边的 `.bak.<时间戳>`
+- 文件写入优先交给 `kubectl`；没有它就原地改 YAML 节点（保留注释和其它字段），原文件备份在同目录 `backups/` 下（`<文件名>.bak.<时间戳>`，最多保留最近 5 份）
 - 备份文件权限 `0600`
 - npm 包和自更新使用 SHA-512 校验，校验失败不会覆盖原文件
 - Vault 的公司内部地址、挂载点、角色、用户只写在本地配置里（`0600`），不进入程序、不进入仓库；仓库 `.gitignore` 也屏蔽了 `config.yaml`
@@ -316,7 +316,7 @@ TUI 标题栏显示当前版本和更新提示。独立二进制可按 `U` 更�
 
 ## 给 agent 用
 
-Claude Code / 兼容 agent skill 的唯一维护源在 [skills 仓库](https://github.com/hongmengchen/skills/tree/main/kube-token)。它写清了 agent 该走的非交互路径（`list` → 取 token → `-set-token` → 读退出码）、回滚方式，以及「不回显 token、不提交 kubeconfig、不猜 user」这几条硬约束。CLI 相关的用法和人读的是同一套，TUI 只留给人。
+Claude Code / 兼容 agent skill 的唯一维护源是本仓库的 [`skills/kube-token-use/SKILL.md`](skills/kube-token-use/SKILL.md)，合入 `main` 后自动同步到 [hongmengchen/skills](https://github.com/hongmengchen/skills)。它写清了 agent 该走的非交互路径（`list` → 取 token → `-set-token` → 读退出码）、回滚方式，以及「不回显 token、不提交 kubeconfig、不猜 user」这几条硬约束。CLI 相关的用法和人读的是同一套，TUI 只留给人。
 
 skill 内嵌在二进制里，可以直接装到全局目录，让**所有**项目里的 agent 都能读到：
 
@@ -332,13 +332,7 @@ kube-token skill -dir /path/to/skills   # 换个根目录
 
 ## 开发
 
-构建需要 Go 1.24+。本仓库跟踪 `.agents/skills/kube-token/` 中由工具生成的锁定版本，供源码构建和 `go install` 使用，不要手工修改。更新 skill 时应通过 skills 工具从唯一维护源同步，并同时提交生成副本与锁文件。
-
-使用 Node.js 22.20.0+ 校验或恢复锁定版本：
-
-```bash
-npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
-```
+构建需要 Go 1.24+。`skills/kube-token-use/SKILL.md` 为唯一维护源，编译时通过 `go:embed` 直接嵌入二进制，并在合入 `main` 后经 `.github/workflows/sync-skills.yml` 自动同步到 [hongmengchen/skills](https://github.com/hongmengchen/skills)。
 
 完整测试仅在不挂载用户目录、凭据或配置的隔离环境中运行，不要在 Windows 主机上直接执行：
 

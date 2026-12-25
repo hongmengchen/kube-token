@@ -11,8 +11,8 @@ func TestEmbeddedSkill(t *testing.T) {
 	if !strings.HasPrefix(embeddedSkill, "---\n") {
 		t.Fatal("SKILL.md 缺少 frontmatter")
 	}
-	if !strings.Contains(embeddedSkill, "name: kube-token") {
-		t.Fatal("SKILL.md 的 name 不是 kube-token")
+	if !strings.Contains(embeddedSkill, "name: kube-token-use") {
+		t.Fatal("SKILL.md 的 name 不是 kube-token-use")
 	}
 	if !strings.Contains(embeddedSkill, "\ndescription: ") {
 		t.Fatal("SKILL.md 缺少 description")

@@ -11,6 +11,6 @@ permissions:
 
 jobs:
   terminal:
-    uses: hongmengchen/harness-core/.github/workflows/terminal.yml@e57158b3425429dea6d5b87e38ddedb8934605ff
+    uses: hongmengchen/harness-core/.github/workflows/terminal.yml@d0e2a36a6f0e1ce38202a5bba5e5ab217cea38d6
     with:
       command: kube-token

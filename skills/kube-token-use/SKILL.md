@@ -1,6 +1,8 @@
 ---
-name: kube-token
+name: kube-token-use
 description: 更新 kubeconfig 里过期或将被替换的 token（EKS / K8s 服务账号场景）。当用户说 token 过期、kubectl 报 401/403/Unauthorized、要从 Vault（或别的密钥源）换新 token 写回 kubeconfig、要在脚本或 CI 里非交互地替换 token、或要在缺 kubectl 的机器上安装官方 kubectl 时使用。包含 kube-token 的 CLI 用法、退出码、回滚方式与安全约束。
+metadata:
+  category: tools
 ---
 
 # kube-token
@@ -19,7 +21,7 @@ description: 更新 kubeconfig 里过期或将被替换的 token（EKS / K8s 服
    只在本机（`0600`），`.gitignore` 也屏蔽了 `config.yaml`。要引用它的字段时只读不打印全文。
 3. **覆盖前先确认目标 user。** 先跑 `kube-token list`，确认要改的是哪个文件/哪个 user；
    多个 user 命中时必须用 `-user` / `-file` 明确指定，不要靠默认的「当前 context」猜。
-4. **写坏能回滚。** 每次写入都会在 kubeconfig 旁边留 `.bak.<时间戳>`；验证失败时把回滚命令
+4. **写坏能回滚。** 每次写入都会在 kubeconfig 所在目录的 `backups/` 下留 `<文件名>.bak.<时间戳>`（最多保留最近 5 份）；验证失败时把回滚命令
    原样报给用户，不要自己 `git checkout` 或手改 YAML。
 
 ## 1. 看清现状
@@ -49,7 +51,20 @@ token 的来源由用户决定，kube-token 只负责写。三种常见情况：
 
   ```bash
   kube-token refresh           # 过期或 10 分钟内到期才换；否则只打印剩余时间
-  kube-token refresh --force   # 强制换
+  kube-token refresh --force         # 强制换
+  kube-token refresh --if-expiring   # 仅在启用自动刷新且目标即将到期时尝试（定时任务用）
+  kube-token doctor                  # 只读检查 Vault /v1/sys/health，不登录、不写凭据
+  kube-token alerts --json           # 只读输出到期状态与固定状态码（供 Harness Desk）
+  kube-token --hd-check-v2           # HD 2 脱敏 JSON 检查
+  kube-token --plugin-manifest       # 离线输出 Harness Terminal 插件清单
+  ```
+
+  Windows 上还可用 `schedule` 管理当前用户的每分钟定时刷新（仅调用 `refresh --if-expiring`）：
+
+  ```bash
+  kube-token schedule status
+  kube-token schedule install
+  kube-token schedule remove
   ```
 
   如果报 `还没有可用的 Vault 登录`，说明用户还没在本机登录过 Vault——请用户自己打开
@@ -111,7 +126,7 @@ kube-token -set-token "$NEW_TOKEN" -user <user> -file <kubeconfig 路径>
 ```
 写入方式: 官方 kubectl（~/.local/bin/kubectl）
 已更新 ~/.kube/config / arn:aws:eks:...:cluster/example
-备份: ~/.kube/config.bak.20261118-143118
+备份: ~/.kube/backups/config.bak.20261118-143118
 验证: 认证通过 · 集群 1.31
 ```
 
@@ -152,7 +167,7 @@ kube-token version
 
 ## 5. 在本仓库里改代码时
 
-- 用 `npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code` 校验或恢复锁定的构建副本；不要手工修改副本，修改 skill 应在 `hongmengchen/skills` 中进行。
+- 本仓库的 `skills/kube-token-use/SKILL.md` 是唯一维护源（由 `skill.go` 通过 `go:embed` 打进二进制）；合入 `main` 后会经 `.github/workflows/sync-skills.yml` 自动同步到 `hongmengchen/skills`。
 - 版本号在 `main.go` 的 `var version`；打 tag（`git tag vX.Y.Z && git push origin vX.Y.Z`）
   会触发 `.github/workflows` 构建六个平台的二进制并发布到 Releases，先 bump 再打 tag。
 - 改完检查 `gofmt -l .`、`go vet ./...` 和 `go build -o kube-token .`。`go test ./...` 只在不挂载用户目录、凭据或配置的隔离环境中运行；不要在 Windows 主机直接运行完整测试。
