@@ -9,7 +9,7 @@ import (
 )
 
 func TestRefreshTaskXMLUsesUTF16LEWithBOM(t *testing.T) {
-	xmlText := refreshTaskXML("S-1-5-21-1000", `C:\Users\example\scheduler\kube-token.exe`, time.Date(2026, 12, 28, 9, 30, 0, 0, time.FixedZone("CST", 8*3600)))
+	xmlText := refreshTaskXML("S-1-5-21-1000", `C:\ProgramData\kube-token\scheduler\kube-token.exe`, time.Date(2026, 12, 28, 9, 30, 0, 0, time.FixedZone("CST", 8*3600)))
 	if !strings.HasPrefix(xmlText, `<?xml version="1.0" encoding="UTF-16"?>`) {
 		t.Fatalf("expected UTF-16 XML declaration, got: %q", xmlText[:min(48, len(xmlText))])
 	}
