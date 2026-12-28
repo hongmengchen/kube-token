@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 const refreshScheduleNote = "当前用户登录时，每分钟检查一次。"
@@ -50,10 +53,18 @@ func refreshSchedule(action string) (bool, error) {
 	name := "Kube Token Refresh " + account.Uid
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	run := func(args ...string) error {
+	runOutput := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, command, args...)
 		hideWindow(cmd)
-		return cmd.Run()
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &out
+		err := cmd.Run()
+		return strings.TrimSpace(out.String()), err
+	}
+	run := func(args ...string) error {
+		_, err := runOutput(args...)
+		return err
 	}
 	switch action {
 	case "status":
@@ -86,11 +97,15 @@ func refreshSchedule(action string) (bool, error) {
 			return false, err
 		}
 		defer os.Remove(file.Name())
-		_, writeErr := file.WriteString(refreshTaskXML(account.Uid, runner, time.Now().Add(time.Minute)))
+		xmlText := refreshTaskXML(account.Uid, runner, time.Now().Add(time.Minute))
+		_, writeErr := file.Write(encodeUTF16LEWithBOM(xmlText))
 		if err := errors.Join(writeErr, file.Close()); err != nil {
 			return false, err
 		}
-		if err := run("/create", "/tn", name, "/xml", file.Name(), "/f"); err != nil {
+		if output, err := runOutput("/create", "/tn", name, "/xml", file.Name(), "/f"); err != nil {
+			if output != "" {
+				return false, fmt.Errorf("无法安装 Windows 定时刷新：%s", strings.Join(strings.Fields(output), " "))
+			}
 			return false, errors.New("无法安装 Windows 定时刷新，请检查当前用户的任务计划权限")
 		}
 		return true, nil
@@ -111,12 +126,25 @@ func refreshSchedule(action string) (bool, error) {
 	}
 }
 
+// encodeUTF16LEWithBOM encodes XML for Windows schtasks.exe, which rejects
+// UTF-8 files declaring encoding="UTF-8" with "unable to switch the encoding".
+func encodeUTF16LEWithBOM(s string) []byte {
+	units := utf16.Encode([]rune(s))
+	buf := make([]byte, 2+len(units)*2)
+	buf[0] = 0xFF
+	buf[1] = 0xFE
+	for i, u := range units {
+		binary.LittleEndian.PutUint16(buf[2+i*2:], u)
+	}
+	return buf
+}
+
 func refreshTaskXML(sid, runner string, start time.Time) string {
 	var command strings.Builder
 	_ = xml.EscapeText(&command, []byte(runner))
 	var principal strings.Builder
 	_ = xml.EscapeText(&principal, []byte(sid))
-	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers><TimeTrigger>
     <Repetition><Interval>PT1M</Interval></Repetition>
