@@ -1,0 +1,729 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "kube-token IPC",
+    "version": "2.0",
+    "description": "Local protocol 2. Paths are logical operation IDs. Transport is Desk IPC."
+  },
+  "paths": {
+    "/kube-token/list": {
+      "post": {
+        "operationId": "callList",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Entry"
+                      }
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "entries"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/setToken": {
+      "post": {
+        "operationId": "callSetToken",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "user": {
+                        "type": "string"
+                      },
+                      "token": {
+                        "type": "string",
+                        "format": "password",
+                        "writeOnly": true
+                      },
+                      "noVerify": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "user",
+                      "token"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "verified": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/verify": {
+      "post": {
+        "operationId": "callVerify",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "user": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "user"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/doctor": {
+      "post": {
+        "operationId": "callDoctor",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/logout": {
+      "post": {
+        "operationId": "callLogout",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/vaultStatus": {
+      "post": {
+        "operationId": "callVaultStatus",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "object",
+                      "properties": {
+                        "loggedIn": {
+                          "type": "boolean"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "expireTime": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "cliFound": {
+                      "type": "boolean"
+                    },
+                    "health": {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "autoWindowMinutes": {
+                      "type": "integer"
+                    },
+                    "config": {
+                      "$ref": "#/components/schemas/VaultConfig"
+                    },
+                    "activePreset": {
+                      "type": "string"
+                    },
+                    "presets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "config"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/vaultConfig": {
+      "post": {
+        "operationId": "callVaultConfig",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/VaultConfig"
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/vaultLogin": {
+      "post": {
+        "operationId": "callVaultLogin",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string",
+                        "format": "password",
+                        "writeOnly": true
+                      }
+                    },
+                    "required": [
+                      "password"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/vaultRefresh": {
+      "post": {
+        "operationId": "callVaultRefresh",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "user": {
+                        "type": "string"
+                      },
+                      "noVerify": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "user"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "verified": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/vaultPresets": {
+      "post": {
+        "operationId": "callVaultPresets",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "newName": {
+                        "type": "string"
+                      },
+                      "preset": {
+                        "$ref": "#/components/schemas/VaultConfig"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/autoRefreshStatus": {
+      "post": {
+        "operationId": "callAutoRefreshStatus",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lastRunAt": {
+                      "type": "string"
+                    },
+                    "lastMessage": {
+                      "type": "string"
+                    },
+                    "lastSuccessAt": {
+                      "type": "string"
+                    },
+                    "lastStatus": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kube-token/refreshSchedule": {
+      "post": {
+        "operationId": "callRefreshSchedule",
+        "x-ipc-arguments": [
+          "action"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "status",
+                      "install",
+                      "remove"
+                    ]
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "installed": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "legacy": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "nextRunAt": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "installed"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Entry": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "hasToken": {
+            "type": "boolean"
+          },
+          "hasExec": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "tokenMasked": {
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "integer"
+          },
+          "expiryLabel": {
+            "type": "string"
+          },
+          "masked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "user"
+        ]
+      },
+      "VaultConfig": {
+        "type": "object",
+        "properties": {
+          "addr": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "secretPath": {
+            "type": "string"
+          },
+          "secretParams": {
+            "type": "string"
+          },
+          "targetFile": {
+            "type": "string"
+          },
+          "targetUser": {
+            "type": "string"
+          },
+          "insecure": {
+            "type": "boolean"
+          },
+          "caCert": {
+            "type": "string"
+          },
+          "autoUpdate": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

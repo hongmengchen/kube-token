@@ -64,8 +64,13 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           ext=""
-          if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" \
+          tags=""
+          if [ "$GOOS" = "windows" ]; then
+            ext=".exe"
+            go build -trimpath -ldflags "-s -w -H=windowsgui" -o cmd/kube-token-refresh/launcher.exe ./cmd/kube-token-refresh
+            tags=native_scheduler
+          fi
+          go build -tags "$tags" -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" \
             -o "dist/kube-token_${GOOS}_${GOARCH}${ext}" .
           ls -l dist
       - name: Fetch the pinned Harness Desk adapter

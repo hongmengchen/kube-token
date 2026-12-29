@@ -13,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "2.0.13"
+var version = "2.1.0"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `kube-token %s — 粘贴新 token 直接替换 kubeconfig 里的旧值
@@ -281,7 +281,14 @@ func runRefresh(args []string) int {
 		return 2
 	}
 	if ifExpiring {
-		return runAutoRefresh()
+		code := runAutoRefresh()
+		if err := syncRefreshSchedule(true); err != nil {
+			fmt.Fprintln(os.Stderr, "无法重排下一次定时刷新，请检查定时任务状态")
+			if code == 0 {
+				return 1
+			}
+		}
+		return code
 	}
 
 	cfg, err := loadVaultConfig()

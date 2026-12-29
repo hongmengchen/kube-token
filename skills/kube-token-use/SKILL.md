@@ -59,7 +59,7 @@ token 的来源由用户决定，kube-token 只负责写。三种常见情况：
   kube-token --plugin-manifest       # 离线输出 Harness Terminal 插件清单
   ```
 
-  Windows 上还可用 `schedule` 管理当前用户的每分钟定时刷新（仅调用 `refresh --if-expiring`）：
+  Windows 上还可用 `schedule` 管理当前用户的无窗口任务。通常在目标到期前 10 分钟运行 `refresh --if-expiring`，随后按新到期时间重排。先用 `schedule status` 识别旧版任务，升级后用新版 `schedule install` 覆盖旧任务。仅在用户明确要求时安装或移除。
 
   ```bash
   kube-token schedule status

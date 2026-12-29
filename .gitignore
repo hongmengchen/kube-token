@@ -1,5 +1,6 @@
 /kube-token
 /kube-token.exe
+/cmd/kube-token-refresh/launcher.exe
 /dist/
 /.claude/skills/kube-token/
 

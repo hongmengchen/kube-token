@@ -10,6 +10,22 @@ permissions:
   contents: read
 
 jobs:
+  windows-scheduler:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with: {go-version-file: go.mod, cache: false}
+      - name: Check the GUI launcher, exit status and timer policy without installing a task
+        shell: pwsh
+        run: |
+          go test -count=1 ./cmd/kube-token-refresh
+          if ($LASTEXITCODE) { throw 'Launcher test failed' }
+          go build -trimpath -ldflags '-s -w -H=windowsgui' -o cmd/kube-token-refresh/launcher.exe ./cmd/kube-token-refresh
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          go test -tags native_scheduler -count=1 -run 'Test(RefreshSchedule|Schedule|NextRefresh|AutoRefresh|AutoDue)' .
   terminal:
     uses: hongmengchen/harness-core/.github/workflows/terminal.yml@d0e2a36a6f0e1ce38202a5bba5e5ab217cea38d6
     with:
