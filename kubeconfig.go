@@ -226,6 +226,7 @@ func applyTokenWith(e Entry, token, kubectlPath string) (backup string, err erro
 
 	if kubectlPath != "" {
 		cmd := exec.Command(kubectlPath, "--kubeconfig", e.File, "config", "set-credentials", e.User, "--token="+token)
+		hideWindow(cmd)
 		if out, cmdErr := cmd.CombinedOutput(); cmdErr != nil {
 			_ = os.Remove(backup)
 			msg := strings.TrimSpace(string(out))
@@ -248,6 +249,7 @@ func applyTokenWith(e Entry, token, kubectlPath string) (backup string, err erro
 			if x.Token != token {
 				return backup, errors.New("回读校验不一致，文件可能没写对")
 			}
+			_ = syncRefreshSchedule(false)
 			return backup, nil
 		}
 	}

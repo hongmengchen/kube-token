@@ -246,7 +246,13 @@ kube-token schedule status
 kube-token schedule remove
 ```
 
-当前 Windows 用户登录时，任务每分钟运行 `kube-token refresh --if-expiring`。它按配置的目标查找已过期或 10 分钟内到期的凭据，失败后等两分钟再试。HD 面板显示上次尝试、成功时间和失败原因。任务不保存 Windows 密码。升级 kube-token 后重新安装定时任务，即可更新任务使用的程序副本。
+任务仅在当前用户登录时运行，不保存 Windows 密码。安装后，任务根据配置目标的 JWT 到期时间排期，通常提前 10 分钟启动。新令牌有效期很短时，最早在有效期过半后再次启动。关闭自动刷新、没有目标或无法判断到期时间时，任务保留但不设触发器。
+
+Windows 发行包使用同目录的无窗口启动器 `kube-token-refresh.exe`。它等待 `kube-token.exe refresh --if-expiring` 完成并返回真实退出码。正常完成后按新到期时间重新排期，失败通常两分钟后重试。仅当到点后进程中断、未能重新排期时，计划任务才按一分钟间隔兜底。HD 面板和 `schedule status` 会显示下次计划时间。
+
+升级或通过其他工具更换 kubeconfig 后，在 HD 中点「升级为无窗口任务」或使用新版可执行文件执行 `schedule install`，可覆盖旧任务并同步调度副本。用 `where.exe kube-token` 和 `kube-token version` 确认命令路径和版本。PATH 里的独立 CLI 与调度副本可不同，更新插件不会覆盖独立 CLI。移除任务会同时清理调度副本和启动器。
+
+从源码直接运行 `go build` 时使用系统 Windows Script Host 静默启动。构建发行版时先执行 `go build -trimpath -ldflags "-s -w -H=windowsgui" -o cmd/kube-token-refresh/launcher.exe ./cmd/kube-token-refresh`，再执行 `go build -tags native_scheduler -o kube-token.exe .`，无需 Windows Script Host。
 
 Vault 预设仅保存表单配置。HD 将登录绑定到 Vault 地址、命名空间和认证身份，切换到其他身份后需要登录。旧版 HD 如果用 `~/.vault-token` 存储登录，升级后请在 HD 中重新登录一次。
 

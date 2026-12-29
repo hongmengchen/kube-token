@@ -109,6 +109,7 @@ func saveVaultConfig(cfg *vaultConfig) (string, error) {
 	if err := writeLocalState(path, data); err != nil {
 		return "", err
 	}
+	_ = syncRefreshSchedule(false)
 	return path, nil
 }
 

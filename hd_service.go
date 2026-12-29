@@ -154,11 +154,7 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 		if len(args) != 1 || json.Unmarshal(args[0], &action) != nil {
 			return nil, errors.New("缺少定时任务操作")
 		}
-		installed, err := refreshSchedule(action)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"installed": installed}, nil
+		return refreshSchedule(action)
 
 	case "vaultPresets":
 		var raw json.RawMessage
